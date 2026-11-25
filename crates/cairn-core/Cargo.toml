@@ -15,7 +15,7 @@ candle-mkl = ["candle-ref", "candle-core/mkl"]
 ahash = "0.8"
 
 [dependencies]
-fastembed = { version = "7", features = ["onnx"] }
+fastembed = { version = "7", default-features = false, features = ["onnx", "hf-hub-rustls-tls", "ort-download-binaries-rustls-tls", "fancy-regex"] }
 blake3 = "1"
 html2text = "0.2"
 ignore = "0.4"

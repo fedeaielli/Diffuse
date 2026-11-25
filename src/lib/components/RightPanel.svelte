@@ -2,6 +2,7 @@
   import Check from './Check.svelte'
   import Select from './Select.svelte'
   import type { SelectOption } from './Select.svelte'
+  import { ui } from '../stores/ui.svelte'
   import { tip } from '../utils/tooltip'
 
   let provider = $state('ollama')
@@ -27,7 +28,12 @@
 <aside class="panel" aria-label="RAG settings">
   <div class="head">
     <span>RAG settings</span>
-    <button class="icon-btn" use:tip={'Collapse panel'} aria-label="Collapse panel">›</button>
+    <button
+      class="icon-btn"
+      use:tip={'Collapse panel'}
+      aria-label="Collapse panel"
+      onclick={() => (ui.rightOpen = false)}
+    >›</button>
   </div>
   <div class="scroll">
     <section class="section">

@@ -89,8 +89,9 @@ fn parse_pdf(rel_path: &str, abs: &Path) -> Result<RawDocument> {
     .map_err(|_| ParseError::PdfPanic)?
     .map_err(|e| ParseError::Pdf(e.to_string()))?
     .into_iter()
+    // Keep blank pages: page numbers are positional, dropping one would
+    // silently shift every later citation.
     .map(|p| p.trim().to_string())
-    .filter(|p| !p.is_empty())
     .collect();
     let text = pages.join("\n\n");
     let mut doc = RawDocument::new(rel_path.into(), FileKind::Pdf, text);
@@ -189,6 +190,20 @@ mod tests {
         assert_eq!(doc.pages.len(), 2);
         assert!(doc.pages[0].contains("pagina uno"));
         assert!(doc.pages[1].contains("webhook"));
+    }
+
+    #[test]
+    fn pdf_blank_page_keeps_positional_page_numbers() {
+        let doc = parse(
+            "docs/blank-page.pdf",
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/eval/pdf/blank-page.pdf"),
+        )
+        .unwrap();
+        assert_eq!(doc.pages.len(), 3);
+        assert!(doc.pages[0].contains("Pagina uno"));
+        assert_eq!(doc.pages[1], "");
+        assert!(doc.pages[2].contains("Pagina tre"));
+        assert!(doc.text.contains("Pagina tre"));
     }
 
     #[test]

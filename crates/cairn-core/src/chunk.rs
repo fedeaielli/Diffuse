@@ -228,6 +228,16 @@ mod tests {
     }
 
     #[test]
+    fn empty_pdf_page_does_not_shift_later_page_numbers() {
+        let mut doc = RawDocument::new("blank.pdf".into(), FileKind::Pdf, String::new());
+        doc.pages = vec!["riga 0".into(), "".into(), "riga 1".into()];
+        doc.text = doc.pages.join("\n\n");
+        let spans = build_page_spans(&doc);
+        let at = doc.text.find("riga 1").unwrap();
+        assert_eq!(pages_for(&spans, at, at + 6), (Some(3), Some(3)));
+    }
+
+    #[test]
     fn locator_labels_are_honest() {
         assert_eq!(
             LocatorKind::Page.label(Some(12), Some(13), None, None, None, None),

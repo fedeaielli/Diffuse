@@ -8,8 +8,8 @@ use candle_nn::VarBuilder;
 #[cfg(feature = "candle-ref")]
 use candle_transformers::models::bert::{BertModel, Config};
 use fastembed::{
-    EmbeddingModel, QuantizationMode, TextEmbedding, TextInitOptions, TokenizerFiles,
-    UserDefinedEmbeddingModel,
+    EmbeddingModel, InitOptionsUserDefined, QuantizationMode, TextEmbedding, TextInitOptions,
+    TokenizerFiles, UserDefinedEmbeddingModel,
 };
 use std::fs;
 use std::sync::Mutex;
@@ -106,10 +106,74 @@ pub struct OnnxEmbedder {
     model_id: &'static str,
 }
 
+/// Samples per ORT run and an estimated-token cap on the same run. Bounding
+/// the tokens bounds the attention buffers, which dominate peak RSS.
+const EMBED_MAX_SAMPLES: usize = 32;
+const EMBED_TOKEN_BUDGET: usize = 1024;
+
+/// e5-small saturates around 8 ORT threads; 20 made indexing slower in the
+/// M0.5 bench (9.6 vs 15.4 chunks/s). Cap on smaller machines too.
+fn ort_threads() -> Option<usize> {
+    std::thread::available_parallelism()
+        .ok()
+        .map(|n| n.get().min(8))
+}
+
+/// Byte-based token estimate. XLM-R spends ~3-4 bytes per token on Latin text
+/// and ~2-3 on CJK, so dividing by three is close on both.
+fn embed_cost(text: &str) -> usize {
+    (text.len() / 3).max(1)
+}
+
+/// Pack similar-length texts into batches before ORT pads them to the longest
+/// member. Returns original indices so callers can scatter vectors back.
+fn plan_batches(inputs: &[String]) -> Vec<Vec<usize>> {
+    let mut order: Vec<usize> = (0..inputs.len()).collect();
+    order.sort_by_key(|&i| (embed_cost(&inputs[i]), i));
+    let mut batches = Vec::new();
+    let mut batch = Vec::with_capacity(EMBED_MAX_SAMPLES.min(inputs.len()));
+    let mut total = 0;
+    for i in order {
+        let cost = embed_cost(&inputs[i]);
+        if !batch.is_empty()
+            && (batch.len() >= EMBED_MAX_SAMPLES || total + cost > EMBED_TOKEN_BUDGET)
+        {
+            batches.push(std::mem::take(&mut batch));
+            total = 0;
+        }
+        batch.push(i);
+        total += cost;
+    }
+    if !batch.is_empty() {
+        batches.push(batch);
+    }
+    batches
+}
+
 impl OnnxEmbedder {
+    /// Runs one planned batch and scatters results back to input order.
+    fn embed_batches(
+        &self,
+        model: &mut TextEmbedding,
+        inputs: &[String],
+    ) -> Result<Vec<Vec<f32>>> {
+        let mut out = vec![Vec::new(); inputs.len()];
+        for batch in plan_batches(inputs) {
+            let texts: Vec<&str> = batch.iter().map(|&i| inputs[i].as_str()).collect();
+            let vectors = model.embed(&texts, Some(texts.len()))?;
+            for (&i, v) in batch.iter().zip(vectors) {
+                out[i] = v;
+            }
+        }
+        Ok(out)
+    }
+
     pub fn load(cache_dir: impl AsRef<Path>) -> Result<Self> {
-        let options = TextInitOptions::new(EmbeddingModel::MultilingualE5Small)
+        let mut options = TextInitOptions::new(EmbeddingModel::MultilingualE5Small)
             .with_cache_dir(cache_dir.as_ref().join("fastembed"));
+        if let Some(n) = ort_threads() {
+            options = options.with_intra_threads(n);
+        }
         let model = TextEmbedding::try_new(options)?;
         Ok(Self {
             model: Mutex::new(model),
@@ -139,7 +203,11 @@ impl OnnxEmbedder {
         let onnx = fs::read(snapshot.join("onnx/model.onnx"))?;
         let model =
             UserDefinedEmbeddingModel::new(onnx, files).with_quantization(QuantizationMode::Dynamic);
-        let model = TextEmbedding::try_new_from_user_defined(model, Default::default())?;
+        let mut init = InitOptionsUserDefined::new();
+        if let Some(n) = ort_threads() {
+            init = init.with_intra_threads(n);
+        }
+        let model = TextEmbedding::try_new_from_user_defined(model, init)?;
         Ok(Self {
             model: Mutex::new(model),
             model_id: "intfloat/multilingual-e5-small:onnx-int8",
@@ -165,7 +233,7 @@ impl Embedder for OnnxEmbedder {
             .model
             .lock()
             .map_err(|_| EmbedError::NotLoaded)?;
-        Ok(model.embed(&inputs, Some(32))?)
+        Ok(self.embed_batches(&mut model, &inputs)?)
     }
 }
 
@@ -308,6 +376,26 @@ mod tests {
         assert_eq!(v, e.embed(&["fattura elettronica".into()], false).unwrap());
         let norm: f32 = v[0].iter().map(|x| x * x).sum();
         assert!((norm - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn embed_batches_are_bounded_and_keep_every_index() {
+        let inputs: Vec<String> = (0..200)
+            .map(|i| "a".repeat(100 * (i % 4 + 1)))
+            .collect();
+        let batches = plan_batches(&inputs);
+        let mut seen: Vec<usize> = batches.iter().flatten().copied().collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..inputs.len()).collect::<Vec<_>>());
+        for batch in &batches {
+            assert!(batch.len() <= EMBED_MAX_SAMPLES);
+            assert!(
+                batch.iter().map(|&i| embed_cost(&inputs[i])).sum::<usize>()
+                    <= EMBED_TOKEN_BUDGET
+            );
+            let costs: Vec<usize> = batch.iter().map(|&i| embed_cost(&inputs[i])).collect();
+            assert!(costs.iter().copied().max().unwrap() <= costs.iter().copied().min().unwrap() * 4);
+        }
     }
 
     #[test]

@@ -3,10 +3,11 @@
   import { ui } from '../stores/ui.svelte'
   import { tip } from '../utils/tooltip'
 
-  const appWindow = getCurrentWindow()
+  // Plain-browser preview (Vite/Firefox) has no Tauri IPC injected.
+  const appWindow = '__TAURI_INTERNALS__' in window ? getCurrentWindow() : null
   let maximized = $state(false)
   $effect(() => {
-    void appWindow.isMaximized().then((v) => (maximized = v))
+    if (appWindow) void appWindow.isMaximized().then((v) => (maximized = v))
   })
 </script>
 
@@ -32,13 +33,13 @@
   </div>
   <div class="spacer" data-tauri-drag-region></div>
   <div class="controls">
-    <button class="win" aria-label="Minimize" onclick={() => void appWindow.minimize()}>
+    <button class="win" aria-label="Minimize" onclick={() => void appWindow?.minimize()}>
       <svg viewBox="0 0 10 10"><path d="M0 5h10" /></svg>
     </button>
     <button
       class="win"
       aria-label={maximized ? 'Restore' : 'Maximize'}
-      onclick={() => void appWindow.toggleMaximize()}
+      onclick={() => void appWindow?.toggleMaximize()}
     >
       {#if maximized}
         <svg viewBox="0 0 10 10"><rect x="1" y="3" width="6" height="6" /></svg>
@@ -46,7 +47,7 @@
         <svg viewBox="0 0 10 10"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
       {/if}
     </button>
-    <button class="win close" aria-label="Close" onclick={() => void appWindow.close()}>
+    <button class="win close" aria-label="Close" onclick={() => void appWindow?.close()}>
       <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0 0 10" /></svg>
     </button>
   </div>

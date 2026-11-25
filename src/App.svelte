@@ -10,6 +10,11 @@
 
   $effect(() => applyTheme(ui.theme))
 
+  // At 720 px the three-column shell leaves no readable chat area: fold the
+  // RAG panel away until there is room for it.
+  let innerWidth = $state(1280)
+  const showRight = $derived(ui.rightOpen && innerWidth > 900)
+
   function onKeydown(e: KeyboardEvent) {
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
       e.preventDefault()
@@ -44,7 +49,7 @@
   const rightWidth = $derived(ui.rightOpen ? `${ui.rightWidth}px` : '0px')
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window bind:innerWidth onkeydown={onKeydown} />
 
 <div class="shell">
   <TitleBar />
@@ -60,7 +65,7 @@
       <div class="center" style="flex: 1 1 auto">
         <ChatView />
       </div>
-      {#if ui.rightOpen}
+      {#if showRight}
         <div class="gutter right"></div>
         <div class="right" style="flex: 0 0 {rightWidth}">
           <RightPanel />

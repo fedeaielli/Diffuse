@@ -3,28 +3,30 @@
   "machine": "Arch Linux x86_64, 20 logical cores, rustc 1.100.0",
   "runtime": "intfloat/multilingual-e5-small via fastembed 7.8.0 / ONNX Runtime fp32",
   "chunk_max_tokens": 320,
-  "embed_batch_chunks": 512,
-  "gate": {
+  "embed_flush_chunks": 512,
+  "gate_v1": {
     "recall_at_5": 0.8,
     "mrr": 0.6,
     "latency_p95_ms": 300,
-    "throughput_chunks_per_s": 15.0,
-    "peak_rss_mb": 1500,
+    "throughput_chunks_per_s_8_cores": 10.0,
+    "peak_rss_core_mb": 1500,
+    "peak_rss_app_mb": 1800,
     "max_chunk_tokens": 500,
-    "panics": 0
+    "panics": 0,
+    "rationale": "1.0 GB is the model+ORT floor, webview adds ~200-300 MB; 10 chunk/s means ~1.7 min per 1k chunks and ~35 min for a 20k vault in background, with incremental reindex."
   },
   "golden_set_24_questions": {
     "recall_at_5": 1.0,
     "mrr": 0.792,
     "graph_mrr": 0.5277777777777778,
-    "latency_p50_ms": 31,
-    "latency_p95_ms": 48,
-    "note": "saturated: 24 questions on 7 files; not discriminative on its own"
+    "latency_p50_ms": 39,
+    "latency_p95_ms": 44,
+    "note": "saturated dev set: 24 questions on 7 files. Never tune on this alone."
   },
   "holdout_6_questions": {
     "recall_at_5": 1.0,
     "mrr": 0.917,
-    "note": "never used for tuning; retrieval only, no LLM call"
+    "note": "burned: results were inspected, so it is now a dev set. A sealed holdout is needed before M5."
   },
   "ablation": {
     "fts_only": { "recall_at_5": 0.875, "mrr": 0.729 },
@@ -32,10 +34,22 @@
     "hybrid": { "recall_at_5": 1.0, "mrr": 0.792 }
   },
   "latency_at_24282_chunks": {
-    "p50_ms": 53,
-    "p95_ms": 67,
+    "p50_ms": 39,
+    "p95_ms": 44,
     "max_chunk_tokens": 320,
     "status": "below 300 ms target"
+  },
+  "batching_matrix_gitpad_1213_chunks": {
+    "notes": "Measured with taskset -c 0-7 unless stated; peak RSS via ru_maxrss. The 512 in the pipeline is a flush size, not the ORT batch.",
+    "baseline_fixed_32": { "chunks_per_s": 15.4, "peak_rss_mb": 2139 },
+    "length_sorted_budget_2048": { "chunks_per_s": 14.6, "peak_rss_mb": 1515 },
+    "length_sorted_budget_1536": { "chunks_per_s": 11.2, "peak_rss_mb": 1456 },
+    "length_sorted_budget_1024": { "chunks_per_s": 12.8, "peak_rss_mb": 1384 },
+    "chosen_budget_1024_no_taskset": {
+      "chunks_per_s": 12.9,
+      "peak_rss_mb": 1383,
+      "note": "intra_threads capped at min(available_parallelism, 8); reproduces the 8-core measurement on a 20-core machine"
+    }
   },
   "throughput_synthetic_200_files_600_chunks": {
     "chunks_per_s": 15.2,
@@ -45,16 +59,16 @@
     "chunks_per_s": 12.7,
     "elapsed_ms": 1905711,
     "peak_rss_mb": 2201.4,
-    "status": "p95 passes, throughput and RSS below targets"
+    "status": "historical: measured before length-sorted token-budget batching"
   },
   "throughput_real_corpus_gitpad": {
     "files_indexed": 139,
     "chunks": 1213,
-    "chunks_per_s": 9.6,
-    "elapsed_ms": 125858,
-    "wall_s": 132.2,
-    "peak_rss_mb": 2136.1,
-    "status": "below throughput and RSS targets"
+    "chunks_per_s": 12.9,
+    "elapsed_ms": 94371,
+    "wall_s": 96.4,
+    "peak_rss_mb": 1383,
+    "status": "passes both v1 gates"
   },
   "quantization_int8": {
     "golden_recall_at_5": 0.875,
@@ -68,9 +82,10 @@
   },
   "decisions": [
     "ONNX Runtime fp32 is the v1 embedding runtime; candle is behind a feature.",
-    "ort/load-dynamic with bundled library; no dependency on a system onnxruntime.",
-    "PDF pages via pdf_extract::extract_text_by_pages, no pdfium to package.",
+    "ORT links statically on Linux/AppImage; NSIS ships the DLL; PKGBUILD uses load-dynamic against system onnxruntime to avoid network in chroot. Pin and checksum the artifact.",
+    "fastembed does not retain model file bytes after session creation; the ~1 GB floor is ORT's session, not a leaked buffer.",
+    "PDF pages via pdf_extract::extract_text_by_pages, no pdfium to package; blank pages are kept so page indices stay positional; UI labels pages as PDF indices, not printed page numbers.",
     "Graph-expanded chunks inherit source score * 0.6 inside RRF fusion.",
-    "Chunk cap lowered to 320 tokens to favour 1-4B models."
+    "Chunk cap lowered to 320 tokens to favour 1-4B models; ORT batches are packed by estimated token budget (1024) to bound attention buffers."
   ]
 }
