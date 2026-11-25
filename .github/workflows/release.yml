@@ -34,6 +34,6 @@ jobs:
         run: npm run tauri build -- --bundles ${{ matrix.bundles }}
       - uses: actions/upload-artifact@v4
         with:
-          name: cairn-${{ matrix.bundles }}
+          name: diffuse-${{ matrix.bundles }}
           path: src-tauri/target/release/bundle/${{ matrix.bundles }}/*
           if-no-files-found: error

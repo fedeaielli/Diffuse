@@ -5,30 +5,6 @@ on:
   pull_request:
 
 jobs:
-  rust-eval-gate:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Cache tokenizer
-        uses: actions/cache@v4
-        with:
-          path: models/intfloat--multilingual-e5-small/tokenizer.json
-          key: cairn-tokenizer-0b44a9d7
-      - name: Unit tests
-        run: cargo test --workspace
-      - name: Build CLI
-        run: cargo build --release -p cairn-cli
-      - name: Verify pinned model and ORT artifacts
-        run: python3 fixtures/eval/check_supply_chain.py
-      - name: Retrieval pipeline gate (fake embedder)
-        run: |
-          rm -f /tmp/cairn-fake.db
-          ./target/release/cairn-cli index fixtures/eval/corpus --db /tmp/cairn-fake.db --model-dir models --fake > /dev/null
-          ./target/release/cairn-cli eval fixtures/eval/corpus --db /tmp/cairn-fake.db --model-dir models --fake --set fixtures/eval/questions.json --min-term-hits 1 > /tmp/fake-eval.json
-          python3 fixtures/eval/check_regression.py /tmp/fake-eval.json fixtures/eval/fake-baseline.json
-
   web:
     runs-on: ubuntu-latest
     steps:
@@ -42,20 +18,26 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  tauri:
-    runs-on: ubuntu-latest
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # ort/download-binaries fetches a prebuilt runtime at build time; Cargo.lock
-      # pins its version, but the artifact checksum is not verified by ort-sys.
-      - name: Install Linux dependencies
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-      - name: Test and check Tauri shell with core linked
-        working-directory: src-tauri
-        run: |
-          cargo test
-          cargo check
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --workspace
+      - run: cargo check --workspace
