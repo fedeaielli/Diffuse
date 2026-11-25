@@ -1,0 +1,30 @@
+# Maintainer: Diffuse contributors
+# Arch package for the published AppImage. The release workflow rewrites
+# pkgver and sha256sums from the tag; do not edit the SKIP by hand.
+pkgname=diffuse-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Local-first RAG desktop app for your own files"
+arch=('x86_64')
+url="https://github.com/fedeaielli/cairn-RAG"
+license=('GPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'libsecret' 'hicolor-icon-theme')
+provides=('diffuse')
+conflicts=('diffuse')
+options=('!strip' '!debug')
+source=("diffuse-${pkgver}.AppImage::${url}/releases/download/v${pkgver}/Diffuse_${pkgver}_amd64.AppImage")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir"
+  chmod +x "diffuse-${pkgver}.AppImage"
+  # --appimage-extract needs no FUSE, so it also works on build servers.
+  "./diffuse-${pkgver}.AppImage" --appimage-extract >/dev/null
+  install -Dm755 squashfs-root/usr/bin/diffuse "$pkgdir/usr/bin/diffuse"
+  install -Dm644 squashfs-root/usr/share/applications/*.desktop \
+    "$pkgdir/usr/share/applications/diffuse.desktop"
+  for icon in squashfs-root/usr/share/icons/hicolor/*/apps/*.png; do
+    size=$(basename "$(dirname "$(dirname "$icon")")")
+    install -Dm644 "$icon" "$pkgdir/usr/share/icons/hicolor/$size/apps/diffuse.png"
+  done
+}

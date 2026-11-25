@@ -32,8 +32,18 @@ jobs:
       - run: npm ci
       - name: Build bundle
         run: npm run tauri build -- --bundles ${{ matrix.bundles }}
+      - name: PKGBUILD from the tag
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          appimage=$(ls target/release/bundle/appimage/*.AppImage)
+          sha=$(sha256sum "$appimage" | cut -d' ' -f1)
+          sed -e "s/^pkgver=.*/pkgver=$version/"               -e "s/^sha256sums=.*/sha256sums=('$sha')/"               packaging/PKGBUILD > PKGBUILD
       - uses: actions/upload-artifact@v4
         with:
           name: diffuse-${{ matrix.bundles }}
-          path: src-tauri/target/release/bundle/${{ matrix.bundles }}/*
+          path: |
+            target/release/bundle/${{ matrix.bundles }}/*
+            PKGBUILD
           if-no-files-found: error

@@ -3,8 +3,8 @@
 Local-first RAG for your own files. Ask questions, get answers with citations
 to the file and line or PDF page. Built for Arch Linux and Windows.
 
-**Status:** M0 scaffold. The RAG core, chat and packaging are not implemented
-yet. See `TASK.md`.
+**Status:** features complete through M5; packaging and cross-platform
+verification are in progress. See `TASK.md`.
 
 ## What it is
 
@@ -16,6 +16,21 @@ machine; the provider only receives the passages needed for the answer.
 
 No editor, no Git client, no cloud account. The UI is the GitPad design system,
 adapted to a RAG workspace.
+
+## Install
+
+- **Arch Linux:** `packaging/PKGBUILD` installs the published AppImage as
+  `diffuse-bin`. The release workflow fills in the version and SHA-256; copy it
+  next to the AppImage (or use the `PKGBUILD` artifact) and run `makepkg -si`.
+- **AppImage:** download `Diffuse_<version>_amd64.AppImage`, `chmod +x`, run.
+  Needs `webkit2gtk-4.1`, `gtk3`, `libsoup3` and `libsecret` from the distro.
+- **Windows:** run `Diffuse_<version>_x64-setup.exe`. SmartScreen warns because
+  the build is not code-signed: choose *More info* → *Run anyway*. WebView2 is
+  bootstrapped by the installer if missing.
+
+The embedding model is not bundled: the app downloads the pinned
+`multilingual-e5-small` ONNX (SHA-256 checked) or imports an `.onnx` file
+offline from Settings → Models. No Python or extra inference runtime is needed.
 
 ## Requirements
 
