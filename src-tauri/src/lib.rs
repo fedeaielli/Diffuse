@@ -1,6 +1,7 @@
 use cairn_core::{
     ChatRow, Chunker, Citation, Db, FileView, IndexEvent, IndexStats, MessageRow, NewMessage,
-    OnnxEmbedder, ProjectRow, RetrievalHit, RetrievalOptions, Settings, MAX_CHUNK_TOKENS,
+    OnnxEmbedder, ProjectRow, RetrievalHit, RetrievalOptions, Settings, VectorCache,
+    MAX_CHUNK_TOKENS,
 };
 use serde::Serialize;
 use std::fs;
@@ -22,6 +23,168 @@ struct IndexDone {
     skipped: usize,
     no_text: usize,
     errors: usize,
+}
+
+impl From<&IndexStats> for IndexDone {
+    fn from(s: &IndexStats) -> Self {
+        Self {
+            cancelled: s.cancelled,
+            chunks: s.chunks,
+            scanned: s.scanned,
+            indexed: s.indexed,
+            skipped: s.skipped,
+            no_text: s.no_text,
+            errors: s.errors,
+        }
+    }
+}
+
+/// One index run at a time per process. Two concurrent runs could orphan each
+/// other's rows (each computes orphans from its own `keep` list).
+static INDEX_RUNNING: AtomicBool = AtomicBool::new(false);
+
+struct IndexGate;
+
+impl Drop for IndexGate {
+    fn drop(&mut self) {
+        INDEX_RUNNING.store(false, Ordering::SeqCst);
+    }
+}
+
+fn acquire_index_gate(wait: Duration) -> Result<IndexGate, String> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if !INDEX_RUNNING.swap(true, Ordering::SeqCst) {
+            return Ok(IndexGate);
+        }
+        if Instant::now() >= deadline {
+            return Err("another index run is still active".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+struct WatcherHandle {
+    _debouncer: notify_debouncer_full::Debouncer<
+        notify_debouncer_full::notify::RecommendedWatcher,
+        notify_debouncer_full::RecommendedCache,
+    >,
+}
+
+#[derive(Default)]
+struct WatcherHolder(Mutex<Option<(i64, WatcherHandle)>>);
+
+impl WatcherHolder {
+    /// idempotent: the UI re-selects the project after every index run.
+    fn restart(&self, app: &AppHandle, project_id: Option<i64>) -> Result<(), String> {
+        let mut slot = self.0.lock().map_err(|e| e.to_string())?;
+        if slot.as_ref().map(|(id, _)| *id) == project_id {
+            return Ok(());
+        }
+        *slot = None;
+        tauri_plugin_log::log::info!("watcher stopped");
+        let Some(project_id) = project_id else {
+            return Ok(());
+        };
+        let root = db(app)?
+            .project_path(project_id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "project not found".to_string())?;
+        let root = PathBuf::from(root);
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let handle = app.clone();
+        let worker_root = root.clone();
+        std::thread::spawn(move || watch_loop(handle, worker_root, rx));
+        let mut debouncer = notify_debouncer_full::new_debouncer(
+            Duration::from_millis(500),
+            None,
+            move |result: notify_debouncer_full::DebounceEventResult| {
+                if result.is_ok() {
+                    let _ = tx.send(());
+                }
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        debouncer
+            .watch(
+                &root,
+                notify_debouncer_full::notify::RecursiveMode::Recursive,
+            )
+            .map_err(|e| e.to_string())?;
+        *slot = Some((
+            project_id,
+            WatcherHandle {
+                _debouncer: debouncer,
+            },
+        ));
+        tauri_plugin_log::log::info!("watching {}", root.display());
+        Ok(())
+    }
+}
+
+/// Debounced events arrive already coalesced; the worker runs the normal
+/// incremental pass (unchanged files are hash-skipped, so only the touched
+/// files are re-embedded). The channel ends when the debouncer is dropped,
+/// which is how a project switch stops the loop.
+/// ponytail: the recursive watch also watches ignored dirs (node_modules,
+/// .git); indexing filters them, but inotify pressure stays. Per-directory
+/// watches or polling if a real project hits the watch limit.
+fn watch_loop(app: AppHandle, root: PathBuf, rx: std::sync::mpsc::Receiver<()>) {
+    while rx.recv().is_ok() {
+        while rx.try_recv().is_ok() {}
+        tauri_plugin_log::log::info!("watcher event");
+        let settings = load_settings(&app);
+        if settings.index.watcher_paused {
+            continue;
+        }
+        // A long manual run already indexed the tree; skipping is correct.
+        let Ok(_gate) = acquire_index_gate(Duration::from_secs(30)) else {
+            continue;
+        };
+        match index_incremental(&app, &root, &settings) {
+            Ok(stats) => {
+                let _ = app.emit("index://done", IndexDone::from(&stats));
+            }
+            Err(e) => tauri_plugin_log::log::warn!("watcher index failed: {e}"),
+        }
+    }
+}
+
+fn index_incremental(
+    app: &AppHandle,
+    root: &Path,
+    settings: &Settings,
+) -> Result<IndexStats, String> {
+    let database = db(app)?;
+    let chunker = chunker_for(app)?;
+    let options = cairn_core::IndexOptions {
+        max_file_size_mb: settings.index.max_file_size_mb,
+        exclude: settings.index.exclude.clone(),
+    };
+    let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
+    let embedder = holder.get()?;
+    holder.active.fetch_add(1, Ordering::Relaxed);
+    let emitter = app.clone();
+    let result = cairn_core::index_project_with(
+        &database,
+        root,
+        &chunker,
+        embedder.as_ref(),
+        &options,
+        |event: IndexEvent| {
+            let _ = emitter.emit("index://progress", event);
+        },
+        || false,
+    )
+    .map_err(|e| e.to_string());
+    holder.active.fetch_sub(1, Ordering::Relaxed);
+    result
+}
+
+#[tauri::command]
+fn watch_project(app: AppHandle, project_id: Option<i64>) -> Result<(), String> {
+    let holder = app.state::<Arc<WatcherHolder>>().inner().clone();
+    holder.restart(&app, project_id)
 }
 
 #[tauri::command]
@@ -341,6 +504,7 @@ async fn index_project(app: AppHandle, project_id: i64) -> Result<IndexStats, St
     CANCEL_INDEX.store(false, Ordering::Relaxed);
 
     tauri::async_runtime::spawn_blocking(move || {
+        let _gate = acquire_index_gate(Duration::from_secs(30))?;
         let emitter = app.clone();
         let result = cairn_core::index_project_with(
             &database,
@@ -352,17 +516,10 @@ async fn index_project(app: AppHandle, project_id: i64) -> Result<IndexStats, St
                 let _ = emitter.emit("index://progress", event);
             },
             || CANCEL_INDEX.load(Ordering::Relaxed),
-        );
+        )
+        .map_err(|e| e.to_string());
         holder.active.fetch_sub(1, Ordering::Relaxed);
-        let done = result.as_ref().ok().map(|s| IndexDone {
-            cancelled: s.cancelled,
-            chunks: s.chunks,
-            scanned: s.scanned,
-            indexed: s.indexed,
-            skipped: s.skipped,
-            no_text: s.no_text,
-            errors: s.errors,
-        });
+        let done = result.as_ref().ok().map(IndexDone::from);
         let _ = emitter.emit("index://done", done);
         result
     })
@@ -402,12 +559,14 @@ async fn ask(app: AppHandle, project_id: i64, question: String) -> Result<AskRes
         let database = db(&app)?;
         let embedder = holder.get()?;
         let settings = load_settings(&app);
-        let hits = cairn_core::retrieve(
+        let cache = app.state::<Arc<VectorCache>>().inner().clone();
+        let hits = cairn_core::retrieve_cached(
             &database,
             embedder.as_ref(),
             project_id,
             &question,
             &retrieval_options(&settings),
+            &cache,
         )
         .map_err(|e| e.to_string())?;
         let chunker = chunker(&model_dir(&app))?;
@@ -569,12 +728,14 @@ fn run_chat(
     let settings = load_settings(app);
     let mut options = retrieval_options(&settings);
     options.history = history;
-    let hits = cairn_core::retrieve(
+    let cache = app.state::<Arc<VectorCache>>().inner().clone();
+    let hits = cairn_core::retrieve_cached(
         &database,
         embedder.as_ref(),
         project_id,
         &question,
         &options,
+        &cache,
     )
     .map_err(|e| e.to_string())?;
     let chunker = chunker(&model_dir(app))?;
@@ -640,7 +801,15 @@ fn run_chat(
             cairn_core::chat::build_context(&hits)
         );
         let _ = app.emit("chat://token", text.as_str());
-        (text, Vec::new(), false, false, None, String::new())
+        // The fallback text lists every source, so every chip is real.
+        (
+            text,
+            (1..=hits.len()).collect(),
+            false,
+            false,
+            None,
+            String::new(),
+        )
     };
     let cancelled = CANCEL_CHAT.load(Ordering::Relaxed);
     let incomplete = truncated || cancelled;
@@ -1000,6 +1169,40 @@ mod tests {
     }
 
     #[test]
+    fn debouncer_reports_a_file_change() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("cairn-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut debouncer = notify_debouncer_full::new_debouncer(
+            Duration::from_millis(200),
+            None,
+            move |result: notify_debouncer_full::DebounceEventResult| {
+                if result.is_ok() {
+                    let _ = tx.send(());
+                }
+            },
+        )
+        .unwrap();
+        debouncer
+            .watch(&dir, notify_debouncer_full::notify::RecursiveMode::Recursive)
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let mut file = std::fs::File::create(dir.join("a.md")).unwrap();
+        file.write_all(b"x").unwrap();
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn index_gate_is_exclusive_and_released_on_drop() {
+        let gate = acquire_index_gate(Duration::ZERO).unwrap();
+        assert!(acquire_index_gate(Duration::ZERO).is_err());
+        drop(gate);
+        assert!(acquire_index_gate(Duration::ZERO).is_ok());
+    }
+
+    #[test]
     fn log_lines_with_credentials_are_dropped() {
         assert!(redact_log_line("GET /v1/models 200 in 12ms").is_some());
         assert!(redact_log_line("Authorization: Bearer abc").is_none());
@@ -1047,6 +1250,7 @@ pub fn run() {
             list_files,
             index_project,
             cancel_index,
+            watch_project,
             open_path,
             ask,
             chat_stream,
@@ -1069,6 +1273,8 @@ pub fn run() {
         ])
         .setup(|app| {
             app.manage(Arc::new(EmbedderHolder::from_app(app.handle())));
+            app.manage(Arc::new(VectorCache::new()));
+            app.manage(Arc::new(WatcherHolder::default()));
             let holder = app.handle().state::<Arc<EmbedderHolder>>().inner().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(10));
@@ -1092,7 +1298,17 @@ pub fn run() {
                                 let _ = ask(ask_handle, ask_id, "Qual è il formato XML?".into()).await;
                             });
                         }
-                        let _ = index_project(handle, project.id).await;
+                        let index_handle = handle.clone();
+                        let _ = index_project(index_handle, project.id).await;
+                        // Optional headless question, used to verify the
+                        // send path without clicking the window.
+                        if let Ok(question) = std::env::var("CAIRN_MEASURE_CHAT") {
+                            let id = project.id;
+                            let _ = tauri::async_runtime::spawn_blocking(move || {
+                                run_chat(&handle, id, None, question, true)
+                            })
+                            .await;
+                        }
                     }
                 });
             }

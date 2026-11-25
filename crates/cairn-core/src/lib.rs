@@ -22,5 +22,5 @@ pub use embed::CandleEmbedder;
 pub use embed::{Embedder, FakeEmbedder, OnnxEmbedder};
 pub use index::{index_project, index_project_cancellable, index_project_with, IndexEvent, IndexOptions, IndexStats};
 pub use model::*;
-pub use retrieve::{retrieve, RetrievalHit, RetrievalMode, RetrievalOptions};
+pub use retrieve::{retrieve, retrieve_cached, RetrievalHit, RetrievalMode, RetrievalOptions, VectorCache};
 pub use settings::{Profile, Settings};

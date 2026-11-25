@@ -163,10 +163,12 @@ export async function selectProject(id: number | null) {
   app.messages = []
   app.chatId = null
   if (id === null || !hasTauri) {
+    if (hasTauri) void invoke('watch_project', { projectId: null }).catch(() => {})
     app.files = []
     app.chats = []
     return
   }
+  void invoke('watch_project', { projectId: id }).catch(() => {})
   await loadChats()
   app.files = await invoke<FileView[]>('list_files', { projectId: id })
   const chunks = app.files.reduce((n, f) => n + f.chunks, 0)

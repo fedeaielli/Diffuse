@@ -429,7 +429,8 @@ impl Db {
         let placeholders = vec!["?"; ids.len()].join(",");
         let sql = format!(
             "SELECT c.id, c.file_id, f.rel_path, c.ordinal, c.text,
-                    c.page_start, c.page_end, c.locator_kind, c.locator_start, c.locator_end
+                    c.page_start, c.page_end, c.locator_kind, c.locator_start, c.locator_end,
+                    c.start_line, c.end_line
              FROM chunks c JOIN files f ON f.id=c.file_id
              WHERE c.id IN ({placeholders})"
         );
@@ -441,12 +442,14 @@ impl Db {
             let page_end: Option<i64> = row.get(6)?;
             let loc_start: Option<i64> = row.get(8)?;
             let loc_end: Option<i64> = row.get(9)?;
+            let line_start: Option<i64> = row.get(10)?;
+            let line_end: Option<i64> = row.get(11)?;
             let kind = LocatorKind::parse(&row.get::<_, String>(7)?);
             let locator = kind.label(
                 page_start.map(|n| n as usize),
                 page_end.map(|n| n as usize),
-                None,
-                None,
+                line_start.map(|n| n as usize),
+                line_end.map(|n| n as usize),
                 loc_start.map(|n| n as usize),
                 loc_end.map(|n| n as usize),
             );
@@ -615,6 +618,17 @@ impl Db {
         Ok(rows.collect::<SqlResult<_>>()?)
     }
 
+    pub fn project_path(&self, project_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT path FROM projects WHERE id=?1",
+                params![project_id],
+                |row| row.get(0),
+            )
+            .optional()?)
+    }
+
     pub fn chat(&self, chat_id: i64) -> Result<Option<ChatRow>> {
         Ok(self
             .conn
@@ -776,7 +790,8 @@ impl Db {
         let high = (ordinal + span) as i64;
         let mut stmt = self.conn.prepare(
             "SELECT c.id, c.file_id, f.rel_path, c.ordinal, c.text,
-                    c.page_start, c.page_end, c.locator_kind, c.locator_start, c.locator_end
+                    c.page_start, c.page_end, c.locator_kind, c.locator_start, c.locator_end,
+                    c.start_line, c.end_line
              FROM chunks c JOIN files f ON f.id=c.file_id
              WHERE c.file_id=?1 AND c.ordinal BETWEEN ?2 AND ?3
              ORDER BY c.ordinal",
@@ -786,12 +801,14 @@ impl Db {
             let page_end: Option<i64> = row.get(6)?;
             let loc_start: Option<i64> = row.get(8)?;
             let loc_end: Option<i64> = row.get(9)?;
+            let line_start: Option<i64> = row.get(10)?;
+            let line_end: Option<i64> = row.get(11)?;
             let kind = LocatorKind::parse(&row.get::<_, String>(7)?);
             let locator = kind.label(
                 page_start.map(|n| n as usize),
                 page_end.map(|n| n as usize),
-                None,
-                None,
+                line_start.map(|n| n as usize),
+                line_end.map(|n| n as usize),
                 loc_start.map(|n| n as usize),
                 loc_end.map(|n| n as usize),
             );
@@ -880,6 +897,33 @@ mod tests {
         assert_eq!(db.fts_search("fattur*", 10).unwrap().len(), 1);
         db.clear_content(f).unwrap();
         assert!(db.fts_search("fattur*", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn line_locator_uses_start_and_end() {
+        let db = Db::in_memory().unwrap();
+        let p = db.ensure_project(Path::new("/tmp")).unwrap();
+        let f = db
+            .upsert_file(p, "a.md", "h", 1, 1, "markdown", "v1", "indexed", None)
+            .unwrap();
+        let chunk = Chunk {
+            text: "riga due fino a cinque".into(),
+            tokens: 4,
+            start_line: Some(2),
+            end_line: Some(5),
+            page_start: None,
+            page_end: None,
+            locator_kind: LocatorKind::Lines,
+            locator_start: Some(2),
+            locator_end: None,
+        };
+        db.replace_content(f, &[chunk], &[vec![1.0, 0.0]], "fake", 2)
+            .unwrap();
+        let ids = db.chunk_ids_for_files(&[f]).unwrap();
+        let rows = db.fetch_chunks(&ids).unwrap();
+        assert_eq!(rows[0].locator, "L2–5");
+        let neighbours = db.neighbours(f, 0, 1).unwrap();
+        assert_eq!(neighbours[0].locator, "L2–5");
     }
 
     #[test]

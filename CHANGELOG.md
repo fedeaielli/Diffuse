@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.1.0 — M4: watcher, cache vettoriale
+
+### Aggiunto
+
+- Watcher per progetto (`notify-debouncer-full`, 500 ms) che esegue lo stesso
+  indice incrementale dell'indicizzazione manuale: solo i file con hash o parser
+  cambiato vengono ri-embeddati. Pausa da `index.watcher_paused`, nessun watcher
+  quando non c'è progetto, riavvio idempotente.
+- Gate `INDEX_RUNNING`: un solo indice alla volta. Due run concorrenti potevano
+  calcolare gli orfani da liste `keep` diverse e cancellare righe appena scritte.
+- Cache vettoriale in-process (`VectorCache`) con `Arc` condiviso, chiave
+  `(project_id, generation, model, dim)`. Un reindex cambia `generation`, quindi
+  la voce vecchia non può servire vettori stantii; le generazioni precedenti
+  dello stesso progetto vengono scartate.
+- `CAIRN_MEASURE_CHAT`: domanda headless dopo l'indice, per verificare il
+  percorso di invio senza cliccare la finestra.
+
+### Corretto
+
+- Le citazioni dei file di testo mostravano `L?`: `fetch_chunks` e `neighbours`
+  passavano `None` a `label()` invece di `start_line`/`end_line`. Ora `L2–5`.
+- Senza provider il fallback "Sources only" non produceva chip cliccabili;
+  ora tutte le fonti recuperate vengono salvate come citazioni non validate.
+
+### Verificato
+
+- `cargo test --workspace`: 39 test core; `src-tauri`: 9 test.
+- Watcher reale: modifica di un file in `/tmp/cairn-watch-test` → evento,
+  debounce, indice incrementale, `files.status=indexed`, 1 chunk, 1 embedding.
+- Chat headless senza provider: chat creata dal titolo della domanda, due righe
+  persistite, risposta completa (`incomplete=0`), citazione `chunk_id=1` con
+  locator `L1–10`, `tokens_out=62`.
+- Eval dev reale (corpus 7 file, 28 domande, release, 8 core, 1 run):
+  recall@5 1.000, MRR 0.833, p95 27 ms, 5/6 astensioni. Baseline precedente:
+  MRR 0.792 su 24 domande, quindi non confrontabile 1:1; nessuna regressione.
+- `npm run check`: 0 errori; `npm run build`.
+
+### Non verificato
+
+- Limite inotify su alberi molto grandi: il watch ricorsivo include anche
+  `node_modules`/`.git`, che l'indice ignora ma il watcher no.
+- Picco RSS dopo la cache: la misura 1734 MB è precedente alla cache.
+
+
 ## 0.1.0 — M5/M6: chat persistente, rigenera
 
 ### Aggiunto
