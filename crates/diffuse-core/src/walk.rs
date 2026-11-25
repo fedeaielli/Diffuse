@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
+use globset::{Glob, GlobSet, GlobSetBuilder};
 use ignore::WalkBuilder;
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::model::FileKind;
 
 pub struct Candidate {
@@ -28,6 +29,7 @@ const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", ".codex",
 const DENY_NAMES: &[&str] = &["id_rsa", "id_ed25519", "id_ecdsa"];
 
 pub fn walk_project(root: &Path, opts: &WalkOptions) -> Result<Vec<Candidate>> {
+    let excludes = exclude_set(opts)?;
     let mut out = Vec::new();
     let walker = WalkBuilder::new(root)
         .hidden(true)
@@ -53,7 +55,7 @@ pub fn walk_project(root: &Path, opts: &WalkOptions) -> Result<Vec<Candidate>> {
             .strip_prefix(root)
             .map_err(|_| crate::error::Error::PathEscape(abs.display().to_string()))?;
         let rel_str = rel.to_string_lossy().replace('\\', "/");
-        if opts.excludes.iter().any(|p| rel_str.starts_with(p.trim_end_matches('*'))) {
+        if excludes.is_match(&rel_str) {
             continue;
         }
         let meta = entry.metadata().map_err(|e| crate::error::Error::Message(e.to_string()))?;
@@ -87,6 +89,30 @@ pub fn walk_project(root: &Path, opts: &WalkOptions) -> Result<Vec<Candidate>> {
     Ok(out)
 }
 
+/// `vendor/` stays a folder exclusion; everything else is a real glob, so
+/// `*.min.js` covers nested files too.
+fn exclude_set(opts: &WalkOptions) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for raw in &opts.excludes {
+        let pattern = raw.trim();
+        if pattern.is_empty() {
+            continue;
+        }
+        let pattern = if pattern.ends_with('/') {
+            format!("{pattern}**")
+        } else {
+            pattern.to_string()
+        };
+        builder.add(
+            Glob::new(&pattern)
+                .map_err(|e| Error::Message(format!("exclude {pattern}: {e}")))?,
+        );
+    }
+    builder
+        .build()
+        .map_err(|e| Error::Message(format!("exclude pattern: {e}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,6 +141,24 @@ mod tests {
         let names: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
         assert_eq!(names, vec!["note.md", "src/main.rs"]);
         assert_eq!(files[1].kind, FileKind::Code);
+    }
+
+    #[test]
+    fn excludes_globs_and_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("keep.md"), "yes").unwrap();
+        std::fs::write(root.join("app.min.js"), "no").unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/lib.min.js"), "no").unwrap();
+        std::fs::create_dir_all(root.join("vendor/deep")).unwrap();
+        std::fs::write(root.join("vendor/deep/x.txt"), "no").unwrap();
+
+        let mut options = opts();
+        options.excludes = vec!["*.min.js".into(), "vendor/".into()];
+        let files = walk_project(root, &options).unwrap();
+        let names: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
+        assert_eq!(names, vec!["keep.md"]);
     }
 
     #[test]

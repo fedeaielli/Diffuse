@@ -3,6 +3,7 @@
   import { indexState } from '../stores/index.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { confirmDialog } from '../stores/confirm.svelte'
+  import Check from './Check.svelte'
 
   const indexing = $derived(settings.value.indexing)
   const busy = $derived(indexState.status === 'indexing')
@@ -44,10 +45,10 @@
 
 <div class="group">
   <h3>Watcher</h3>
-  <p class="note">
-    The file watcher lands with M5. The setting is stored now so the index does not
-    unexpectedly start scanning on upgrade.
-  </p>
+  <label class="check">
+    <Check bind:checked={settings.value.indexing.watch} onchange={changed} />
+    <span>Watch for changes</span>
+  </label>
   <div class="row">
     <label class="field">
       <span>Debounce (ms)</span>
@@ -179,6 +180,15 @@
     align-items: flex-end;
     gap: var(--sp-2);
     margin-top: var(--sp-1);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    margin-top: var(--sp-2);
+    color: var(--text);
+    font-size: var(--fs-sm);
+    cursor: pointer;
   }
   .field {
     display: flex;

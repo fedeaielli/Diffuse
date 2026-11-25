@@ -173,25 +173,24 @@
   <TitleBar />
   <div class="app">
     <main class="body">
-      <div class="left" class:settling={settling === 'left'} style="flex: 0 0 {leftWidth}">
-        <ActivityBar />
-        {#if ui.sidebarOpen}
+      {#if ui.sidebarOpen}
+        <div class="left" class:settling={settling === 'left'} style="flex: 0 0 {leftWidth}">
+          <ActivityBar />
           <Sidebar />
-        {/if}
-      </div>
-      <div
-        class="gutter"
-        class:open={ui.sidebarOpen}
-        class:active={drag?.side === 'left'}
-        role={ui.sidebarOpen ? 'separator' : 'presentation'}
-        aria-orientation={ui.sidebarOpen ? 'vertical' : undefined}
-        aria-label="Resize sidebar"
-        aria-valuemin={MIN_LEFT}
-        aria-valuemax={MAX_LEFT}
-        aria-valuenow={Math.round(ui.sidebarWidth)}
-        use:tip={`${Math.round(ui.sidebarWidth)}px`}
-        onpointerdown={(e) => startResize('left', e)}
-      ></div>
+        </div>
+        <div
+          class="gutter open"
+          class:active={drag?.side === 'left'}
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          aria-valuemin={MIN_LEFT}
+          aria-valuemax={MAX_LEFT}
+          aria-valuenow={Math.round(ui.sidebarWidth)}
+          use:tip={`${Math.round(ui.sidebarWidth)}px`}
+          onpointerdown={(e) => startResize('left', e)}
+        ></div>
+      {/if}
 
       <div class="chat-panel">
         <ChatView />

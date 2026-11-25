@@ -69,6 +69,9 @@ fn agent() -> ureq::Agent {
             .timeout_recv_response(Some(Duration::from_secs(30)))
             .timeout_per_read(Some(Duration::from_secs(60)))
             .http_status_as_error(false)
+            // A configured endpoint must answer itself: following a redirect
+            // would post the user's passages to a host they never chose.
+            .max_redirects(0)
             .build(),
     )
 }
@@ -522,18 +525,38 @@ pub struct AskSummary {
     pub degraded: bool,
 }
 
-/// One chat turn: retrieve, fit the budget, stream, validate citations and
-/// persist the answer. The caller persists the user message beforehand.
-pub fn ask(
-    db: &mut Db,
+/// Everything one turn needs from the database before the network call.
+pub struct PreparedTurn {
+    pub chat_id: i64,
+    pub history: Vec<ChatMessage>,
+    pub sources: Vec<Source>,
+    pub used: usize,
+    pub degraded: bool,
+}
+
+/// The answer after streaming, before it is written to the database. On a
+/// failed stream it keeps whatever text already reached the user.
+pub struct TurnAnswer {
+    pub content: String,
+    pub reasoning: Option<String>,
+    pub citations: Vec<Citation>,
+    pub citations_json: Option<String>,
+    pub error: Option<String>,
+    pub stopped: bool,
+    pub truncated: bool,
+    pub tokens_in: Option<i64>,
+    pub tokens_out: Option<i64>,
+}
+
+/// Reads the chat, history and sources. Takes `&Db` so the caller can drop the
+/// lock before the provider call.
+pub fn prepare_turn(
+    db: &Db,
     embedder: Option<&dyn Embedder>,
     chat_id: i64,
     question: &str,
     retrieval: &Retrieval,
-    cfg: &ChatConfig,
-    cancel: &AtomicBool,
-    emit: &mut dyn FnMut(AskEvent),
-) -> Result<AskSummary> {
+) -> Result<PreparedTurn> {
     let chat = db
         .chat(chat_id)?
         .ok_or_else(|| Error::Message(format!("chat {chat_id} does not exist")))?;
@@ -579,94 +602,155 @@ pub fn ask(
         },
     )?;
     let (sources, history, used) = fit_sources(question, &history, hits, budget)?;
-    emit(AskEvent::Sources { sources: sources.clone() });
+    Ok(PreparedTurn {
+        chat_id,
+        history,
+        sources,
+        used,
+        degraded,
+    })
+}
 
-    let (content, reasoning, citations, citations_json, error, stopped, truncated, tokens_in, tokens_out);
-    if sources.is_empty() {
-        content = "I don't know.".to_string();
-        reasoning = None;
-        citations = Vec::new();
-        citations_json = None;
-        error = None;
-        stopped = false;
-        truncated = false;
-        tokens_in = Some(used as i64);
-        tokens_out = Some(count_tokens(&content)? as i64);
+/// Streams one prepared turn. No database access: the caller releases its lock
+/// first. A provider failure becomes `TurnAnswer::error`, not an `Err`, so the
+/// partial text survives.
+pub fn stream_turn(
+    turn: &PreparedTurn,
+    cfg: &ChatConfig,
+    question: &str,
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(AskEvent),
+) -> Result<TurnAnswer> {
+    emit(AskEvent::Sources { sources: turn.sources.clone() });
+
+    if turn.sources.is_empty() {
+        let content = "I don't know.".to_string();
         emit(AskEvent::Delta { text: content.clone() });
-    } else {
-        let mut emitter = |event: StreamEvent| match event {
-            StreamEvent::Delta(text) => emit(AskEvent::Delta { text }),
-            StreamEvent::Reasoning(text) => emit(AskEvent::Reasoning { text }),
-            StreamEvent::Usage { .. } => {}
-        };
-        let outcome = stream(cfg, &history, question, &sources, cancel, &mut emitter);
-        let outcome = match outcome {
-            Ok(outcome) => outcome,
-            Err(failure) => {
-                // Keep the partial text and the error: losing what already
-                // streamed would be worse than not saving at all.
-                let message = db.add_message(
-                    chat_id,
-                    NewMessage {
-                        role: "assistant".into(),
-                        content: String::new(),
-                        model: Some(cfg.model.clone()),
-                        error: Some(failure.to_string()),
-                        ..Default::default()
-                    },
-                )?;
-                db.touch_chat(chat_id)?;
-                let summary = AskSummary {
-                    message,
-                    sources,
-                    citations: Vec::new(),
-                    stopped: false,
-                    truncated: false,
-                    degraded,
-                };
-                emit(AskEvent::Done { summary: Box::new(summary.clone()) });
-                return Ok(summary);
-            }
-        };
-        let (cleaned, found) = validate_citations(&outcome.content, &sources);
-        content = cleaned;
-        reasoning = (!outcome.reasoning.is_empty()).then_some(outcome.reasoning);
-        citations_json = (!found.is_empty()).then(|| serde_json::to_string(&found).ok()).flatten();
-        citations = found;
-        stopped = outcome.stopped;
-        truncated = outcome.finish_reason.as_deref() == Some("length");
-        tokens_in = Some(outcome.prompt_tokens.map_or(used as u32, |tokens| tokens.max(used as u32)) as i64);
-        tokens_out = Some(match outcome.completion_tokens {
-            Some(tokens) => tokens as i64,
-            None => count_tokens(&content)? as i64,
+        return Ok(TurnAnswer {
+            tokens_in: Some(turn.used as i64),
+            tokens_out: Some(count_tokens(&content)? as i64),
+            content,
+            reasoning: None,
+            citations: Vec::new(),
+            citations_json: None,
+            error: None,
+            stopped: false,
+            truncated: false,
         });
-        error = None;
     }
 
+    let mut content = String::new();
+    let mut reasoning = String::new();
+    let mut emitter = |event: StreamEvent| match event {
+        StreamEvent::Delta(text) => {
+            content.push_str(&text);
+            emit(AskEvent::Delta { text });
+        }
+        StreamEvent::Reasoning(text) => {
+            reasoning.push_str(&text);
+            emit(AskEvent::Reasoning { text });
+        }
+        StreamEvent::Usage { .. } => {}
+    };
+    let outcome = stream(cfg, &turn.history, question, &turn.sources, cancel, &mut emitter);
+    answer_from_stream(content, reasoning, turn.used, &turn.sources, outcome)
+}
+
+fn answer_from_stream(
+    content: String,
+    reasoning: String,
+    used: usize,
+    sources: &[Source],
+    outcome: Result<StreamOutcome>,
+) -> Result<TurnAnswer> {
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(failure) => {
+            return Ok(TurnAnswer {
+                content,
+                reasoning: (!reasoning.is_empty()).then_some(reasoning),
+                citations: Vec::new(),
+                citations_json: None,
+                error: Some(failure.to_string()),
+                stopped: false,
+                truncated: false,
+                tokens_in: None,
+                tokens_out: None,
+            });
+        }
+    };
+    let (content, found) = validate_citations(&outcome.content, sources);
+    let citations_json = (!found.is_empty()).then(|| serde_json::to_string(&found).ok()).flatten();
+    Ok(TurnAnswer {
+        tokens_in: Some(
+            outcome
+                .prompt_tokens
+                .map_or(used as u32, |tokens| tokens.max(used as u32)) as i64,
+        ),
+        tokens_out: Some(match outcome.completion_tokens {
+            Some(tokens) => tokens as i64,
+            None => count_tokens(&content)? as i64,
+        }),
+        content,
+        reasoning: (!outcome.reasoning.is_empty()).then_some(outcome.reasoning),
+        citations: found,
+        citations_json,
+        error: None,
+        stopped: outcome.stopped,
+        truncated: outcome.finish_reason.as_deref() == Some("length"),
+    })
+}
+
+/// Writes the answer and emits `Done`. Separate from streaming so the caller
+/// only holds the database lock for these two statements.
+pub fn persist_turn(
+    db: &mut Db,
+    turn: &PreparedTurn,
+    answer: TurnAnswer,
+    model: &str,
+    emit: &mut dyn FnMut(AskEvent),
+) -> Result<AskSummary> {
     let message = db.add_message(
-        chat_id,
+        turn.chat_id,
         NewMessage {
             role: "assistant".into(),
-            content,
-            reasoning,
-            model: Some(cfg.model.clone()),
-            tokens_in,
-            tokens_out,
-            citations_json,
-            error,
+            content: answer.content,
+            reasoning: answer.reasoning,
+            model: Some(model.to_string()),
+            tokens_in: answer.tokens_in,
+            tokens_out: answer.tokens_out,
+            citations_json: answer.citations_json,
+            error: answer.error,
         },
     )?;
-    db.touch_chat(chat_id)?;
+    db.touch_chat(turn.chat_id)?;
     let summary = AskSummary {
         message,
-        sources,
-        citations,
-        stopped,
-        truncated,
-        degraded,
+        sources: turn.sources.clone(),
+        citations: answer.citations,
+        stopped: answer.stopped,
+        truncated: answer.truncated,
+        degraded: turn.degraded,
     };
     emit(AskEvent::Done { summary: Box::new(summary.clone()) });
     Ok(summary)
+}
+
+/// One chat turn: retrieve, fit the budget, stream, validate citations and
+/// persist the answer. The caller persists the user message beforehand.
+pub fn ask(
+    db: &mut Db,
+    embedder: Option<&dyn Embedder>,
+    chat_id: i64,
+    question: &str,
+    retrieval: &Retrieval,
+    cfg: &ChatConfig,
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(AskEvent),
+) -> Result<AskSummary> {
+    let turn = prepare_turn(db, embedder, chat_id, question, retrieval)?;
+    let answer = stream_turn(&turn, cfg, question, cancel, emit)?;
+    persist_turn(db, &turn, answer, &cfg.model, emit)
 }
 
 #[cfg(test)]
@@ -798,6 +882,47 @@ mod tests {
         .unwrap();
         assert_eq!(summary.message.content, "I don't know.");
         assert!(summary.sources.is_empty());
+    }
+
+    #[test]
+    fn does_not_follow_a_redirect() {
+        use std::io::Write as _;
+        use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+        use std::sync::Arc;
+
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target_addr = target.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        thread::spawn(move || {
+            for mut stream in target.incoming().flatten() {
+                seen.fetch_add(1, AtomicOrdering::Relaxed);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 11\r\nconnection: close\r\n\r\n{\"data\":[]}",
+                );
+            }
+        });
+        let base = mock(vec![format!(
+            "HTTP/1.1 307 Temporary Redirect\r\nlocation: http://{target_addr}/v1/models\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        )]);
+
+        assert!(list_models(&config(base)).is_err());
+        assert_eq!(hits.load(AtomicOrdering::Relaxed), 0, "redirect was followed");
+    }
+
+    #[test]
+    fn a_failed_stream_keeps_the_partial_answer() {
+        let answer = answer_from_stream(
+            "Half an answer".into(),
+            "thinking".into(),
+            42,
+            &[],
+            Err(Error::Message("connection reset".into())),
+        )
+        .unwrap();
+        assert_eq!(answer.content, "Half an answer");
+        assert_eq!(answer.reasoning.as_deref(), Some("thinking"));
+        assert!(answer.error.unwrap().contains("connection reset"));
     }
 
     #[test]

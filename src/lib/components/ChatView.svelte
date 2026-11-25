@@ -4,15 +4,15 @@
   import SourcePreview from './SourcePreview.svelte'
   import {
     chats,
-    createChat,
     getActiveChat,
+    newChatForScope,
     regenerate,
     sendQuestion,
   } from '../stores/chats.svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import { getActiveProject } from '../stores/projects.svelte'
   import { settings } from '../stores/settings.svelte'
-  import { ui, toggleRightPanel } from '../stores/ui.svelte'
+  import { ui, toggleRightPanel, toggleSidebar } from '../stores/ui.svelte'
 
   const activeChat = $derived(getActiveChat())
   const activeProject = $derived(getActiveProject())
@@ -53,6 +53,21 @@
 
 <section class="chat" aria-label="Chat">
   <header class="head">
+    {#if !ui.sidebarOpen}
+      <button
+        type="button"
+        class="icon-btn"
+        aria-label="Show sidebar (Ctrl+B)"
+        title="Show sidebar (Ctrl+B)"
+        onclick={toggleSidebar}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" />
+          <path d="M6 2.5v11" />
+          <path d="M3.2 5.5h1.4M3.2 8h1.4" />
+        </svg>
+      </button>
+    {/if}
     <h1>{activeChat?.title ?? 'New chat'}</h1>
     <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
     <span class="chip model">{model}</span>
@@ -62,7 +77,7 @@
       class="icon-btn"
       aria-label="New chat"
       title="New chat"
-      onclick={() => void createChat(null)}
+      onclick={() => void newChatForScope()}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path d="M8 3v10M3 8h10" />

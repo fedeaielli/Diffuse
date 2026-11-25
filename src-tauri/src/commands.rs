@@ -86,9 +86,19 @@ fn is_loopback(url: &str) -> bool {
 }
 
 fn provider_config(state: &AppState) -> Result<ChatConfig> {
+    provider_settings(state, true)
+}
+
+/// `/v1/models` works before a default model exists: picking one is the point
+/// of the call.
+fn models_config(state: &AppState) -> Result<ChatConfig> {
+    provider_settings(state, false)
+}
+
+fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig> {
     let config = lock(&state.config)?.clone();
     validate_base_url(&config.provider.base_url, config.provider.allow_private_http)?;
-    if config.provider.model.trim().is_empty() {
+    if require_model && config.provider.model.trim().is_empty() {
         return Err("Set a model in Settings → Models first".into());
     }
     let api_key = match keyring::get_secret(KEY_NAME) {
@@ -164,7 +174,7 @@ pub struct ProviderModels {
 #[tauri::command]
 pub fn provider_models(state: State<'_, Arc<AppState>>) -> Result<ProviderModels> {
     let started = Instant::now();
-    let models = chat::list_models(&provider_config(&state)?).map_err(|e| e.to_string())?;
+    let models = chat::list_models(&models_config(&state)?).map_err(|e| e.to_string())?;
     Ok(ProviderModels {
         models,
         ms: started.elapsed().as_millis(),
@@ -301,46 +311,49 @@ fn run_turn(
     let cancel = Arc::new(AtomicBool::new(false));
     lock(&state.cancels)?.insert(chat_id, cancel.clone());
     let result = (|| -> Result<()> {
-        let mut db = lock(&state.db)?;
-        let chat = db
-            .chat(chat_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "chat not found".to_string())?;
         let config = provider_config(state)?;
-        if insert_user {
-            let title = chat.title.trim();
-            if title.is_empty() || title == "New chat" {
-                db.rename_chat(chat_id, &auto_title(question))
-                    .map_err(|e| e.to_string())?;
-            }
-            db.add_message(
-                chat_id,
-                NewMessage {
-                    role: "user".into(),
-                    content: question.into(),
-                    ..Default::default()
-                },
-            )
-            .map_err(|e| e.to_string())?;
-        }
         let retrieval = lock(&state.config)?.retrieval.clone();
+        {
+            let mut db = lock(&state.db)?;
+            let chat = db
+                .chat(chat_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "chat not found".to_string())?;
+            if insert_user {
+                let title = chat.title.trim();
+                if title.is_empty() || title == "New chat" {
+                    db.rename_chat(chat_id, &auto_title(question))
+                        .map_err(|e| e.to_string())?;
+                }
+                db.add_message(
+                    chat_id,
+                    NewMessage {
+                        role: "user".into(),
+                        content: question.into(),
+                        ..Default::default()
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
         let embedder = state.embedder();
         let embedder: Option<&dyn diffuse_core::embed::Embedder> =
             embedder.as_ref().map(|embedder| embedder.as_ref() as &dyn diffuse_core::embed::Embedder);
+        // The provider call does not hold the DB lock: other commands must
+        // answer while the answer streams.
+        let turn = {
+            let db = lock(&state.db)?;
+            chat::prepare_turn(&db, embedder, chat_id, question, &retrieval)
+                .map_err(|e| e.to_string())?
+        };
         let mut emit = |event: AskEvent| {
             let _ = channel.send(event);
         };
-        chat::ask(
-            &mut db,
-            embedder.as_deref(),
-            chat_id,
-            question,
-            &retrieval,
-            &config,
-            &cancel,
-            &mut emit,
-        )
-        .map_err(|e| e.to_string())?;
+        let answer = chat::stream_turn(&turn, &config, question, &cancel, &mut emit)
+            .map_err(|e| e.to_string())?;
+        let mut db = lock(&state.db)?;
+        chat::persist_turn(&mut db, &turn, answer, &config.model, &mut emit)
+            .map_err(|e| e.to_string())?;
         Ok(())
     })();
     lock(&state.cancels)?.remove(&chat_id);
