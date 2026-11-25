@@ -45,8 +45,20 @@
       {#each app.messages as message}
         <div class="message" class:user={message.role === 'user'}>
           <span class="role">{message.role === 'user' ? 'You' : 'Cairn'}</span>
+          {#if message.status}
+            <p class="status">{message.status}…</p>
+          {/if}
+          {#if message.reasoning}
+            <details class="thinking">
+              <summary>Ragionamento</summary>
+              <pre>{message.reasoning}</pre>
+            </details>
+          {/if}
           <p>{message.text}</p>
           {#if message.citations.length}
+            <p class="cite-note">
+              {message.citations_validated ? 'Citazioni validate [n]' : 'Fonti recuperate (non citate esplicitamente)'}
+            </p>
             <div class="cites">
               {#each message.citations as cite (cite.number)}
                 <details>
@@ -105,7 +117,11 @@
   .message.user { margin-left: auto; background: var(--selection); }
   .role { color: var(--muted); font-size: var(--fs-xs); text-transform: uppercase; }
   p { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); white-space: pre-wrap; }
-  .cites { margin-top: var(--sp-2); font-size: var(--fs-xs); }
+  .status { color: var(--muted); font-size: var(--fs-xs); }
+  .thinking { margin-top: var(--sp-1); color: var(--muted); font-size: var(--fs-xs); }
+  .thinking pre { max-height: 180px; overflow: auto; padding: var(--sp-1); background: var(--surface-0); white-space: pre-wrap; }
+  .cite-note { margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-xs); }
+  .cites { margin-top: var(--sp-1); font-size: var(--fs-xs); }
   details { margin-top: var(--sp-0); }
   summary { cursor: pointer; color: var(--muted); }
   .cite-link { padding: 0; background: transparent; color: var(--accent-fg); font-size: inherit; text-align: left; }

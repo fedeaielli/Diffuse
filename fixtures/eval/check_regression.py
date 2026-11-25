@@ -13,6 +13,10 @@ for key in ("recall_at_5", "mrr"):
     drop = baseline[key] - current[key]
     if drop > tol["global_drop"]:
         errors.append(f"{key} dropped {drop:.3f} (limit {tol['global_drop']:.3f})")
+if current.get("correct_abstentions", 0) < baseline.get("correct_abstentions", 0):
+    errors.append(
+        f"abstentions {current.get('correct_abstentions')} < {baseline.get('correct_abstentions')}"
+    )
 
 base = {q["id"]: q for q in baseline["per_question"]}
 now = {q["id"]: q for q in current["per_question"]}

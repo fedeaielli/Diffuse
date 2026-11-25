@@ -282,9 +282,13 @@ fn do_chat(
             use std::io::Write;
             let _ = std::io::stdout().flush();
         },
+        |_| {},
         || false,
     )?;
-    println!("\n\ncitations: {:?}, truncated: {}", result.citations, result.truncated);
+    println!(
+        "\n\ncitations: {:?} (validated: {}), reasoning: {} chars, truncated: {}",
+        result.citations, result.citations_validated, result.reasoning.len(), result.truncated
+    );
     println!("first token: {:?} ms, total: {:?} ms", first_token_ms, started.elapsed().as_millis());
     println!("prompt tokens: {:?} (estimate ~{expected})", result.prompt_tokens);
     if let Some(actual) = result.prompt_tokens {

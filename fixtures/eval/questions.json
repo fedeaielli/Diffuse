@@ -23,6 +23,16 @@
     { "id": "q21", "category": "graph", "question": "Quale nota rimanda alla guida al RAG?", "expected": ["note-fatturazione.md"] },
     { "id": "q22", "category": "graph", "question": "Which note links to the RAG guide?", "expected": ["note-fatturazione.md"] },
     { "id": "q23", "category": "graph", "question": "La guida al RAG rimanda a quali appunti sulle fatture?", "expected": ["note-fatturazione.md"] },
-    { "id": "q24", "category": "graph", "question": "Da quale nota si arriva alla fatturazione elettronica seguendo un link?", "expected": ["guida-rag.md"] }
+    { "id": "q24", "category": "graph", "question": "Da quale nota si arriva alla fatturazione elettronica seguendo un link?", "expected": ["guida-rag.md"] },
+    { "id": "x01", "category": "cross-lang", "question": "How many passages should a small model retrieve?", "expected": ["guida-rag.md"] },
+    { "id": "x02", "category": "cross-lang", "question": "Quanti chunk dovrebbe recuperare un modello piccolo?", "expected": ["guida-rag.md"] },
+    { "id": "x03", "category": "cross-lang", "question": "When must invoices be issued in Italy?", "expected": ["note-fatturazione.md"] },
+    { "id": "x04", "category": "cross-lang", "question": "What XML format is used for electronic invoices in Italy?", "expected": ["note-fatturazione.md"] },
+    { "id": "n01", "category": "negative", "question": "Qual è la ricetta del tiramisù?", "expected": [], "expect_none": true },
+    { "id": "n02", "category": "negative", "question": "How do I reset a MikroTik router?", "expected": [], "expect_none": true },
+    { "id": "n03", "category": "negative", "question": "What is the capital of Australia?", "expected": [], "expect_none": true },
+    { "id": "n04", "category": "negative", "question": "Come si cucina un ragù?", "expected": [], "expect_none": true },
+    { "id": "n05", "category": "negative", "question": "Qual è il prezzo della benzina oggi?", "expected": [], "expect_none": true },
+    { "id": "n06", "category": "negative", "question": "Why is the Eiffel Tower in Paris?", "expected": [], "expect_none": true }
   ]
 }

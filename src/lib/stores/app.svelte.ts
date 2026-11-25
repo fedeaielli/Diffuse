@@ -20,11 +20,19 @@ export type IndexProgress = { kind: string; rel_path: string; status: string }
 export type ChatDone = {
   text: string
   citations: Citation[]
+  citations_validated: boolean
   truncated: boolean
   prompt_tokens: number | null
   warning: string | null
 }
-export type Message = { role: 'user' | 'assistant'; text: string; citations: Citation[] }
+export type Message = {
+  role: 'user' | 'assistant'
+  text: string
+  citations: Citation[]
+  citations_validated: boolean
+  reasoning: string
+  status: string
+}
 
 export const app = $state({
   projects: [] as Project[],
@@ -112,8 +120,8 @@ export async function cancelIndex() {
 
 export async function ask(question: string) {
   if (app.projectId === null) return
-  app.messages.push({ role: 'user', text: question, citations: [] })
-  app.messages.push({ role: 'assistant', text: '', citations: [] })
+  app.messages.push({ role: 'user', text: question, citations: [], citations_validated: false, reasoning: '', status: '' })
+  app.messages.push({ role: 'assistant', text: '', citations: [], citations_validated: false, reasoning: '', status: 'loading model' })
   if (!hasTauri) {
     app.messages[app.messages.length - 1].text = 'Preview only: start with `npm run tauri dev`.'
     return
@@ -148,13 +156,26 @@ export async function initApp() {
   })
   await listen<string>('chat://token', (event) => {
     const last = app.messages.at(-1)
-    if (last?.role === 'assistant') last.text += event.payload
+    if (last?.role === 'assistant') {
+      last.text += event.payload
+      last.status = ''
+    }
+  })
+  await listen<string>('chat://reasoning', (event) => {
+    const last = app.messages.at(-1)
+    if (last?.role === 'assistant') last.reasoning += event.payload
+  })
+  await listen<string>('chat://status', (event) => {
+    const last = app.messages.at(-1)
+    if (last?.role === 'assistant') last.status = event.payload
   })
   await listen<ChatDone>('chat://done', (event) => {
     const last = app.messages.at(-1)
     if (last?.role === 'assistant') {
       last.text = event.payload.text
       last.citations = event.payload.citations
+      last.citations_validated = event.payload.citations_validated
+      last.status = '' 
     }
     app.warning = event.payload.warning ?? ''
     app.streaming = false

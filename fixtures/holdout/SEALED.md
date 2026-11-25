@@ -24,6 +24,16 @@ The PDF/EPUB/DOCX are containers generated locally from the quoted text; their
 content was not authored for this project. IETF documents are redistributed
 under the IETF Trust licence with this attribution.
 
+## Tuning data declaration
+
+The only post-sealing tuning was the abstention rule, and it used **dev data
+only**: the 24 original dev questions plus 4 cross-lingua and 6 negatives added
+to `fixtures/eval/questions.json` (28 answerable + 6 unanswerable). Question
+`x03` ("When must invoices be issued in Italy?") was the sole dev failure that
+motivated the three EN→IT stem mappings `invoi→fattur`, `issu→emess`,
+`itali→italia`. No holdout question, document, or score was used to choose them.
+Holdout was not re-run after that change.
+
 ## Abstention design (decided before sealing)
 
 Hybrid retrieval always returns candidates, so abstention uses a deterministic

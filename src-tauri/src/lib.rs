@@ -62,17 +62,21 @@ fn should_evict(active: usize, idle_for: Duration, limit: Duration) -> bool {
 }
 
 impl EmbedderHolder {
-    fn new(app: &AppHandle) -> Result<Self, String> {
+    fn new(dir: PathBuf, idle: Duration) -> Self {
+        Self {
+            slot: Mutex::new(None),
+            dir,
+            idle,
+            active: AtomicUsize::new(0),
+        }
+    }
+
+    fn from_app(app: &AppHandle) -> Self {
         let idle_secs = std::env::var("CAIRN_EMBEDDER_IDLE_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(300);
-        Ok(Self {
-            slot: Mutex::new(None),
-            dir: model_dir(app),
-            idle: Duration::from_secs(idle_secs),
-            active: AtomicUsize::new(0),
-        })
+        Self::new(model_dir(app), Duration::from_secs(idle_secs))
     }
 
     fn get(&self) -> Result<Arc<OnnxEmbedder>, String> {
@@ -336,6 +340,7 @@ fn prompt_warning(actual: u64, expected: u64) -> Option<String> {
 struct ChatDone {
     text: String,
     citations: Vec<Citation>,
+    citations_validated: bool,
     truncated: bool,
     prompt_tokens: Option<u64>,
     warning: Option<String>,
@@ -350,8 +355,10 @@ fn cancel_chat() {
 async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Result<(), String> {
     let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let _ = app.emit("chat://status", "loading model");
         let database = db(&app)?;
         let embedder = holder.get()?;
+        let _ = app.emit("chat://status", "retrieving");
         let hits = cairn_core::retrieve(
             &database,
             embedder.as_ref(),
@@ -367,10 +374,11 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
         CANCEL_CHAT.store(false, Ordering::Relaxed);
         let base_url = std::env::var("CAIRN_BASE_URL").ok();
         let model = std::env::var("CAIRN_MODEL").ok();
-        let (text, used_numbers, truncated, prompt_tokens) = if hits.is_empty() {
+        let (text, used_numbers, validated, truncated, prompt_tokens) = if hits.is_empty() {
             (
                 "Non ho trovato nulla nei documenti indicizzati.".to_string(),
                 Vec::new(),
+                false,
                 false,
                 None,
             )
@@ -381,6 +389,7 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
                 api_key: std::env::var("CAIRN_API_KEY").ok(),
             };
             let emitter = app.clone();
+            let thinking = app.clone();
             let result = cairn_core::chat::stream(
                 &provider,
                 &question,
@@ -388,12 +397,17 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
                 |delta| {
                     let _ = emitter.emit("chat://token", delta);
                 },
+                |delta| {
+                    let _ = thinking.emit("chat://reasoning", delta);
+                },
                 || CANCEL_CHAT.load(Ordering::Relaxed),
             )
             .map_err(|e| e.to_string())?;
+            let _ = app.emit("chat://reasoning_done", result.reasoning.len());
             (
                 result.text,
                 result.citations,
+                result.citations_validated,
                 result.truncated,
                 result.prompt_tokens,
             )
@@ -403,7 +417,7 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
                 cairn_core::chat::build_context(&hits)
             );
             let _ = app.emit("chat://token", text.as_str());
-            (text, Vec::new(), false, None)
+            (text, Vec::new(), false, false, None)
         };
         let expected = cairn_core::chat::estimate_prompt_tokens(&question, &hits);
         let warning = prompt_tokens.and_then(|actual| prompt_warning(actual, expected));
@@ -417,6 +431,7 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
             ChatDone {
                 text,
                 citations: used,
+                citations_validated: validated,
                 truncated,
                 prompt_tokens,
                 warning,
@@ -447,6 +462,17 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         assert!(safe_project_root(&dir).is_ok());
         fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    #[ignore = "loads the real 1 GB model; manual concurrency probe"]
+    fn concurrent_requests_share_one_embedder() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models");
+        let holder = Arc::new(EmbedderHolder::new(dir, Duration::from_secs(300)));
+        let (left, right) = (holder.clone(), holder.clone());
+        let a = std::thread::spawn(move || left.get().unwrap());
+        let b = std::thread::spawn(move || right.get().unwrap());
+        assert!(Arc::ptr_eq(&a.join().unwrap(), &b.join().unwrap()));
     }
 
     #[test]
@@ -499,7 +525,7 @@ pub fn run() {
             cancel_chat
         ])
         .setup(|app| {
-            app.manage(Arc::new(EmbedderHolder::new(app.handle())?));
+            app.manage(Arc::new(EmbedderHolder::from_app(app.handle())));
             let holder = app.handle().state::<Arc<EmbedderHolder>>().inner().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_secs(10));
@@ -511,6 +537,18 @@ pub fn run() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
                     if let Ok(project) = register_project(&handle, path) {
+                        let ask_handle = handle.clone();
+                        let ask_id = project.id;
+                        if std::env::var_os("CAIRN_MEASURE_CONCURRENT").is_some() {
+                            tauri::async_runtime::spawn(async move {
+                                tauri::async_runtime::spawn_blocking(|| {
+                                    std::thread::sleep(Duration::from_secs(3))
+                                })
+                                .await
+                                .ok();
+                                let _ = ask(ask_handle, ask_id, "Qual è il formato XML?".into()).await;
+                            });
+                        }
                         let _ = index_project(handle, project.id).await;
                     }
                 });

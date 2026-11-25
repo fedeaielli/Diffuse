@@ -155,6 +155,10 @@ pub fn validate_citations(text: &str, count: usize) -> Vec<usize> {
 pub struct StreamResult {
     pub text: String,
     pub citations: Vec<usize>,
+    /// True only when the model emitted valid `[n]` markers; inferred citations
+    /// from file names are not counted as validated answers.
+    pub citations_validated: bool,
+    pub reasoning: String,
     pub truncated: bool,
     /// Reported by the provider when `stream_options.include_usage` is honoured.
     /// Compare with the local estimate to catch silent prompt truncation.
@@ -174,6 +178,8 @@ struct StreamChoice {
 #[derive(Deserialize)]
 struct StreamDelta {
     content: Option<String>,
+    #[serde(default)]
+    reasoning_content: Option<String>,
 }
 #[derive(Deserialize)]
 struct Usage {
@@ -183,7 +189,11 @@ struct Usage {
 fn request_body(provider: &Provider, question: &str, hits: &[RetrievalHit], max_key: &str,
                 fold_system: bool) -> serde_json::Value {
     let context = build_context(hits);
-    let user = format!("Sources:\n{context}\n\nQuestion: {question}\nCite the sources with [n] after each claim.");
+    let user = format!(
+        "Sources:\n{context}\n\nQuestion: {question}\n\
+         Cite the sources with [n] at the end of each sentence. Example: \"La fattura usa XML [1].\" \
+         Do not answer with bare file names."
+    );
     let user = if fold_system {
         format!("{SYSTEM}\n\n{user}")
     } else {
@@ -223,13 +233,55 @@ fn send_stream(
     Err(format!("HTTP {code}: {text}"))
 }
 
-/// Consume an SSE stream, emitting each content delta. The byte buffer keeps a
-/// partial line (and a multi-byte UTF-8 character) until the newline arrives.
+/// Split `<think>...</think>` out of content deltas without emitting a partial
+/// marker that happens to straddle two SSE lines.
+fn emit_marked(
+    delta: &str,
+    in_think: &mut bool,
+    pending: &mut String,
+    on_answer: &mut impl FnMut(&str),
+    on_reason: &mut impl FnMut(&str),
+) {
+    pending.push_str(delta);
+    loop {
+        let (marker, closing) = if *in_think {
+            ("</think>", true)
+        } else {
+            ("<think>", false)
+        };
+        if let Some(i) = pending.find(marker) {
+            let part = pending[..i].to_string();
+            if closing { on_reason(&part) } else { on_answer(&part) }
+            pending.drain(..i + marker.len());
+            *in_think = !closing;
+            continue;
+        }
+        let mut safe = pending.len();
+        for cut in (1..marker.len()).rev() {
+            if pending.ends_with(&marker[..cut]) {
+                safe = pending.len() - cut;
+                break;
+            }
+        }
+        if safe == 0 {
+            break;
+        }
+        let part = pending[..safe].to_string();
+        if *in_think { on_reason(&part) } else { on_answer(&part) }
+        pending.drain(..safe);
+        break;
+    }
+}
+
+/// Consume an SSE stream, emitting answer tokens and reasoning separately. The
+/// byte buffer keeps a partial line (and a multi-byte UTF-8 character) until
+/// the newline arrives.
 pub fn stream(
     provider: &Provider,
     question: &str,
     hits: &[RetrievalHit],
     mut on_token: impl FnMut(&str),
+    mut on_reasoning: impl FnMut(&str),
     cancelled: impl Fn() -> bool,
 ) -> Result<StreamResult> {
     let url = format!("{}/chat/completions", provider.base_url.trim_end_matches('/'));
@@ -263,6 +315,9 @@ pub fn stream(
 
     let mut buffer: Vec<u8> = Vec::new();
     let mut text = String::new();
+    let mut reasoning = String::new();
+    let mut pending = String::new();
+    let mut in_think = false;
     let mut prompt_tokens = None;
     let mut truncated = false;
     let mut stop = false;
@@ -295,9 +350,28 @@ pub fn stream(
                 prompt_tokens = usage.prompt_tokens;
             }
             for choice in parsed.choices {
-                if let Some(delta) = choice.delta.content {
-                    text.push_str(&delta);
-                    on_token(&delta);
+                {
+                    let answer = &mut text;
+                    let reason = &mut reasoning;
+                    if let Some(delta) = choice.delta.reasoning_content {
+                        reason.push_str(&delta);
+                        on_reasoning(&delta);
+                    }
+                    if let Some(delta) = choice.delta.content {
+                        emit_marked(
+                            &delta,
+                            &mut in_think,
+                            &mut pending,
+                            &mut |s| {
+                                answer.push_str(s);
+                                on_token(s);
+                            },
+                            &mut |s| {
+                                reason.push_str(s);
+                                on_reasoning(s);
+                            },
+                        );
+                    }
                 }
                 if choice.finish_reason.as_deref() == Some("length") {
                     truncated = true;
@@ -305,14 +379,30 @@ pub fn stream(
             }
         }
     }
+    if !pending.is_empty() {
+        if in_think {
+            reasoning.push_str(&pending);
+            on_reasoning(&pending);
+        } else {
+            text.push_str(&pending);
+            on_token(&pending);
+        }
+    }
+    if truncated && text.trim().is_empty() {
+        text = "Il modello ha esaurito i token prima di produrre una risposta.".to_string();
+        on_token(&text);
+    }
     let explicit = validate_citations(&text, hits.len());
-    let citations = if explicit.is_empty() {
-        infer_citations(&text, hits)
-    } else {
+    let citations_validated = !explicit.is_empty();
+    let citations = if citations_validated {
         explicit
+    } else {
+        infer_citations(&text, hits)
     };
     Ok(StreamResult {
         citations,
+        citations_validated,
+        reasoning,
         text,
         truncated,
         prompt_tokens,
@@ -430,6 +520,7 @@ mod tests {
             "domanda",
             &[],
             |delta| tokens.push_str(delta),
+            |_| {},
             || false,
         )
         .unwrap();
@@ -474,10 +565,72 @@ mod tests {
             "domanda",
             &[],
             |_| { count.fetch_add(1, std::sync::atomic::Ordering::Relaxed); },
+            |_| {},
             || count.load(std::sync::atomic::Ordering::Relaxed) >= 1,
         )
         .unwrap();
         server.join().unwrap();
         assert_eq!(result.text, "primo");
+    }
+
+    fn sse_server(payload: String) -> (Provider, std::thread::JoinHandle<()>) {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.to_lowercase().starts_with("content-length:") {
+                    length = line.trim()[15..].trim().parse().unwrap();
+                }
+                if line == "\r\n" || line.is_empty() { break; }
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                payload.len(), payload
+            );
+            socket.write_all(response.as_bytes()).unwrap();
+        });
+        (mock_provider(addr), server)
+    }
+
+    #[test]
+    fn reasoning_is_separated_from_the_answer() {
+        let payload = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"perché \",\"content\":\"<thi\"},\"finish_reason\":null}]}\r\n\r\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"nk>segno</think>Risposta [1]\"},\"finish_reason\":null}]}\r\n\r\n",
+            "data: [DONE]\r\n\r\n"
+        )
+        .to_string();
+        let (provider, server) = sse_server(payload);
+        let mut reasoning = String::new();
+        let result = stream(&provider, "q", &[], |_| {}, |s| reasoning.push_str(s), || false).unwrap();
+        server.join().unwrap();
+        assert_eq!(result.text, "Risposta [1]");
+        assert_eq!(reasoning, "perché segno");
+        assert_eq!(result.reasoning, "perché segno");
+        assert!(!result.citations_validated); // no sources were supplied, so [1] is phantom
+    }
+
+    #[test]
+    fn empty_answer_with_length_gets_a_clear_message() {
+        let payload = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"sto pensando\"},\"finish_reason\":\"length\"}]}\r\n\r\n",
+            "data: [DONE]\r\n\r\n"
+        )
+        .to_string();
+        let (provider, server) = sse_server(payload);
+        let result = stream(&provider, "q", &[], |_| {}, |_| {}, || false).unwrap();
+        server.join().unwrap();
+        assert!(result.text.contains("esaurito i token"));
+        assert!(result.truncated);
+        assert_eq!(result.reasoning, "sto pensando");
     }
 }

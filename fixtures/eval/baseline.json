@@ -209,5 +209,62 @@
       "Small model ignored [n] markers; infer_citations() maps file names mentioned in the answer to source chips.",
       "Cloud provider not tested: no API key available; fallback branches covered by mock-server tests."
     ]
+  },
+  "abstention_dev_2026_11_25": {
+    "method": "3 identical runs, fixtures/eval/questions.json (28 answerable + 6 negatives), min_term_hits=1, fresh real-index DB and fake-index DB; counts not percentages.",
+    "real": {
+      "correct": "28/28",
+      "false_abstentions": 0,
+      "abstentions": "5/6",
+      "mrr": [
+        0.833,
+        0.833,
+        0.833
+      ]
+    },
+    "fake": {
+      "correct": "28/28",
+      "false_abstentions": 0,
+      "abstentions": "5/6",
+      "mrr": [
+        0.893,
+        0.893,
+        0.893
+      ]
+    },
+    "known_false_positive": "n03 \"What is the capital of Australia?\" overlaps the Italian stem \"capit\" (\"capitolo\") in the EPUB; accepted, not tuned on holdout.",
+    "tuning": "Only 3 EN->IT stems from dev question x03; declared in holdout/SEALED.md."
+  },
+  "embedder_holder_concurrency": {
+    "method": "Three runs of the ignored Tauri test concurrent_requests_share_one_embedder (two threads calling get()) plus three app runs with index + ask started 3s apart; VmRSS/ru_maxrss peak of process tree.",
+    "test_peak_mb": [
+      1003,
+      1004,
+      1004
+    ],
+    "test_median_mb": 1004,
+    "app_peak_mb": [
+      1733.1,
+      1728.4,
+      1728.5
+    ],
+    "app_median_mb": 1728.5,
+    "app_min_max_mb": [
+      1728.4,
+      1733.1
+    ],
+    "finding": "Arc::ptr_eq holds: both callers share one ORT session, no second 1 GB copy."
+  },
+  "citation_prompt_real_check": {
+    "method": "3+3 warm runs of cairn-cli chat against local Ollama qwen2.5:1.5b, same question, prompt with [n] example at end of each sentence.",
+    "validated_runs": "3 of 6 emitted explicit [n]; the rest were covered by infer_citations() from file names.",
+    "first_token_ms": [
+      19,
+      19,
+      200,
+      220,
+      3104
+    ],
+    "note": "Small local model is not reliable at citation markers; UI labels inferred sources separately and they are excluded from validated-citation counts."
   }
 }

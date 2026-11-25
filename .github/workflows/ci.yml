@@ -26,7 +26,7 @@ jobs:
         run: |
           rm -f /tmp/cairn-fake.db
           ./target/release/cairn-cli index fixtures/eval/corpus --db /tmp/cairn-fake.db --model-dir models --fake > /dev/null
-          ./target/release/cairn-cli eval fixtures/eval/corpus --db /tmp/cairn-fake.db --model-dir models --fake --set fixtures/eval/questions.json > /tmp/fake-eval.json
+          ./target/release/cairn-cli eval fixtures/eval/corpus --db /tmp/cairn-fake.db --model-dir models --fake --set fixtures/eval/questions.json --min-term-hits 1 > /tmp/fake-eval.json
           python3 fixtures/eval/check_regression.py /tmp/fake-eval.json fixtures/eval/fake-baseline.json
 
   web:

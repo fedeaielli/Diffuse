@@ -1,35 +1,153 @@
 {
-  "purpose": "CI regression gate for the retrieval pipeline only. Fake embeddings are deterministic: they exercise FTS, chunking, RRF and citation plumbing, NOT semantic model quality.",
+  "purpose": "CI regression gate for the retrieval pipeline only. Fake embeddings are deterministic: they exercise FTS, chunking, RRF, abstention and citation plumbing, NOT semantic model quality.",
   "embedder": "fake-trigram",
   "tokenizer_sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
-  "questions": 24,
+  "questions": 28,
   "recall_at_5": 1.0,
-  "mrr": 0.875,
+  "mrr": 0.8928571428571429,
+  "negative_questions": 6,
+  "correct_abstentions": 5,
   "per_question": [
-    { "id": "q01", "found": 1, "rank": 1 },
-    { "id": "q02", "found": 1, "rank": 1 },
-    { "id": "q03", "found": 1, "rank": 1 },
-    { "id": "q04", "found": 1, "rank": 1 },
-    { "id": "q05", "found": 1, "rank": 1 },
-    { "id": "q06", "found": 1, "rank": 1 },
-    { "id": "q07", "found": 1, "rank": 2 },
-    { "id": "q08", "found": 1, "rank": 1 },
-    { "id": "q09", "found": 1, "rank": 1 },
-    { "id": "q10", "found": 1, "rank": 2 },
-    { "id": "q11", "found": 1, "rank": 1 },
-    { "id": "q12", "found": 1, "rank": 1 },
-    { "id": "q13", "found": 1, "rank": 1 },
-    { "id": "q14", "found": 1, "rank": 1 },
-    { "id": "q15", "found": 1, "rank": 1 },
-    { "id": "q16", "found": 1, "rank": 1 },
-    { "id": "q17", "found": 1, "rank": 1 },
-    { "id": "q18", "found": 1, "rank": 1 },
-    { "id": "q19", "found": 1, "rank": 1 },
-    { "id": "q20", "found": 1, "rank": 1 },
-    { "id": "q21", "found": 1, "rank": 2 },
-    { "id": "q22", "found": 1, "rank": 2 },
-    { "id": "q23", "found": 1, "rank": 2 },
-    { "id": "q24", "found": 1, "rank": 2 }
+    {
+      "id": "q01",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q02",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q03",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q04",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q05",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q06",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q07",
+      "found": 1,
+      "rank": 2
+    },
+    {
+      "id": "q08",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q09",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q10",
+      "found": 1,
+      "rank": 2
+    },
+    {
+      "id": "q11",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q12",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q13",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q14",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q15",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q16",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q17",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q18",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q19",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "q20",
+      "found": 2,
+      "rank": 1
+    },
+    {
+      "id": "q21",
+      "found": 1,
+      "rank": 2
+    },
+    {
+      "id": "q22",
+      "found": 1,
+      "rank": 2
+    },
+    {
+      "id": "q23",
+      "found": 1,
+      "rank": 2
+    },
+    {
+      "id": "q24",
+      "found": 1,
+      "rank": 2
+    },
+    {
+      "id": "x01",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "x02",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "x03",
+      "found": 1,
+      "rank": 1
+    },
+    {
+      "id": "x04",
+      "found": 1,
+      "rank": 1
+    }
   ],
   "tolerance": {
     "global_drop": 0.05,
