@@ -1,8 +1,10 @@
 <script lang="ts">
   import { ui, selectView, openSettings } from '../stores/ui.svelte'
+  import { settings } from '../stores/settings.svelte'
   import { tip } from '../utils/tooltip'
 
-  const INITIALS = 'DF'
+  const initials = $derived(settings.value.profile.initials || 'DF')
+  const name = $derived(settings.value.profile.name || 'Local profile')
   let profileOpen = $state(false)
 
   function toggleProfile() {
@@ -103,14 +105,14 @@
     aria-expanded={profileOpen}
     onclick={toggleProfile}
   >
-    <span class="initials">{INITIALS}</span>
+    <span class="initials">{initials}</span>
   </button>
 </nav>
 
 {#if profileOpen}
   <button class="scrim" aria-label="Close menu" onclick={() => closeProfile()}></button>
   <div class="menu" role="menu" aria-label="Local profile">
-    <p class="menu-head">Local profile</p>
+    <p class="menu-head">{name}</p>
     <button
       type="button"
       class="menu-item"

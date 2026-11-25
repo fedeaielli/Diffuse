@@ -22,6 +22,7 @@ export const ui = $state({
   theme: 'dark',
   accent: '#0078d4',
   preview: null as Citation | null,
+  filePreview: null as { projectId: number; relPath: string } | null,
 })
 
 /// Clicking the active rail item folds the panel, like GitPad.
@@ -48,6 +49,14 @@ export function openPreview(citation: Citation) {
 
 export function closePreview() {
   ui.preview = null
+}
+
+export function openFilePreview(projectId: number, relPath: string) {
+  ui.filePreview = { projectId, relPath }
+}
+
+export function closeFilePreview() {
+  ui.filePreview = null
 }
 
 export function openSettings(tab: SettingsTab = 'appearance') {

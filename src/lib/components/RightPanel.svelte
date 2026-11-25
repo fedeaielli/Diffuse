@@ -7,8 +7,8 @@
     type Source,
   } from '../stores/chats.svelte'
   import { indexState } from '../stores/index.svelte'
-  import { getActiveProject } from '../stores/projects.svelte'
-  import { settings } from '../stores/settings.svelte'
+  import { getActiveProject, startIndex, stopIndex } from '../stores/projects.svelte'
+  import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { openPreview, openSettings, toggleRightPanel } from '../stores/ui.svelte'
   import { budgetOf } from '../utils/config'
 
@@ -31,6 +31,17 @@
   )
 
   const cited = $derived(new Set(chats.citations.map((citation) => citation.chunkId)))
+
+  const PROFILES = [
+    { id: 'compact', label: 'Compact' },
+    { id: 'standard', label: 'Standard' },
+    { id: 'roomy', label: 'Roomy' },
+    { id: 'custom', label: 'Custom' },
+  ]
+
+  function save() {
+    saveSettingsSoon()
+  }
 
   function preview(source: Source) {
     openPreview({
@@ -101,15 +112,53 @@
           {/each}
         </select>
       </label>
+      <button
+        type="button"
+        class="btn"
+        disabled={override === null}
+        onclick={() => void setChatTopK(null)}
+      >
+        Reset to profile
+      </button>
     </section>
 
     <section>
       <h2>Provider</h2>
+      <label class="field">
+        <span>Model</span>
+        <input bind:value={provider.model} oninput={save} spellcheck="false" placeholder="model id" />
+      </label>
+      <label class="field">
+        <span>Temperature</span>
+        <input
+          type="number"
+          min="0"
+          max="2"
+          step="0.1"
+          value={provider.temperature}
+          onchange={(event) => {
+            settings.value.provider.temperature = Math.min(2, Math.max(0, Number(event.currentTarget.value) || 0))
+            save()
+          }}
+        />
+      </label>
+      <label class="field">
+        <span>Retrieval profile</span>
+        <select
+          value={profile.profile}
+          onchange={(event) => {
+            settings.value.retrieval.profile = event.currentTarget.value
+            save()
+          }}
+        >
+          {#each PROFILES as item (item.id)}
+            <option value={item.id}>{item.label}</option>
+          {/each}
+        </select>
+      </label>
       <dl>
         <dt>Base URL</dt>
         <dd class="path">{provider.baseUrl || 'Not set'}</dd>
-        <dt>Model</dt>
-        <dd>{provider.model || 'Not set'}</dd>
         <dt>Mode</dt>
         <dd>{profile.mode}{chats.degraded ? ' (keyword fallback)' : ''}</dd>
       </dl>
@@ -125,6 +174,17 @@
         <dt>Embedding model</dt>
         <dd>{indexState.modelReady ? 'Ready' : 'Not downloaded'}</dd>
       </dl>
+      <button
+        type="button"
+        class="btn"
+        disabled={!activeProject || indexState.status === 'indexing'}
+        onclick={() => activeProject && void startIndex(activeProject.id)}
+      >
+        Reindex project
+      </button>
+      {#if indexState.status === 'indexing'}
+        <button type="button" class="btn" onclick={() => void stopIndex()}>Stop indexing</button>
+      {/if}
     </section>
 
     <button type="button" class="btn" onclick={() => openSettings('models')}>
@@ -256,7 +316,8 @@
     color: var(--muted);
     font-size: var(--fs-xs);
   }
-  select {
+  select,
+  input {
     padding: var(--sp-05) var(--sp-1);
     border: 1px solid var(--border);
     border-radius: var(--r-sm);
@@ -264,6 +325,9 @@
     color: var(--text);
     font: inherit;
     font-size: var(--fs-sm);
+  }
+  .btn + .btn {
+    margin-top: var(--sp-1);
   }
   .btn {
     width: 100%;

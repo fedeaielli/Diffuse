@@ -9,9 +9,15 @@
   import Settings from './lib/components/Settings.svelte'
   import Toasts from './lib/components/Toasts.svelte'
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
+  import CommandPalette from './lib/components/CommandPalette.svelte'
+  import Onboarding from './lib/components/Onboarding.svelte'
+  import FilePreview from './lib/components/FilePreview.svelte'
   import { ui, toggleSidebar, toggleRightPanel, openSettings, selectView } from './lib/stores/ui.svelte'
   import { loadSettings, settings } from './lib/stores/settings.svelte'
-  import { chats, loadChats, selectChat } from './lib/stores/chats.svelte'
+  import { invoke } from '@tauri-apps/api/core'
+  import { chats, loadChats, newChatForScope, selectChat, stopStreaming } from './lib/stores/chats.svelte'
+  import { getActiveProject, loadProjects, startIndex } from './lib/stores/projects.svelte'
+  import { indexState } from './lib/stores/index.svelte'
   import { applyTheme, applyAccent } from './lib/utils/themes'
   import { resist } from './lib/utils/rubberband'
   import { tip } from './lib/utils/tooltip'
@@ -92,6 +98,27 @@
       if (!e.repeat) openSettings('appearance')
       return
     }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault()
+      if (!e.repeat) ui.commandOpen = true
+      return
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault()
+      if (!e.repeat) void newChatForScope()
+      return
+    }
+    if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r') {
+      e.preventDefault()
+      const project = getActiveProject()
+      if (!e.repeat && project) void startIndex(project.id)
+      return
+    }
+    if (e.key === 'Escape' && chats.streaming && !ui.settingsOpen && !ui.commandOpen) {
+      e.preventDefault()
+      void stopStreaming()
+      return
+    }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && ['1', '2', '3'].includes(e.key)) {
       e.preventDefault()
       if (e.repeat) return
@@ -120,8 +147,15 @@
       ui.sidebarWidth = settings.value.ui.sidebarWidth
       ui.rightPanelOpen = settings.value.ui.rightPanelOpen
       ui.rightPanelWidth = settings.value.ui.rightPanelWidth
+      await loadProjects()
       await loadChats()
-      if (chats.items.length) await selectChat(chats.items[0].id)
+      if (chats.activeId === null && chats.items.length) await selectChat(chats.items[0].id)
+      try {
+        const status = await invoke<{ ready: boolean }>('model_status')
+        indexState.modelReady = status.ready
+      } catch {
+        // The status is cosmetic; a failed probe must not block startup.
+      }
     })()
     return () => window.removeEventListener('resize', onWindowResize)
   })
@@ -189,6 +223,15 @@
   <Settings />
 {/if}
 
+{#if settings.loaded && !settings.value.onboarded}
+  <Onboarding />
+{/if}
+
+{#if ui.commandOpen}
+  <CommandPalette />
+{/if}
+
+<FilePreview />
 <Toasts />
 <ConfirmDialog />
 

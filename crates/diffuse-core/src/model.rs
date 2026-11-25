@@ -54,7 +54,7 @@ impl FileStatus {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Project {
     pub id: i64,
     pub path: String,
@@ -62,6 +62,17 @@ pub struct Project {
     pub added_at: i64,
     pub last_opened_at: Option<i64>,
     pub status: String,
+}
+
+/// A row of the file tree: no absolute path ever leaves the backend.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub rel_path: String,
+    pub kind: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub size: i64,
 }
 
 /// One unit of retrievable text. Locators are 1-based: lines for text and
@@ -122,7 +133,8 @@ pub struct Hit {
     pub score: f32,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IndexReport {
     pub files_seen: usize,
     pub files_indexed: usize,
@@ -132,7 +144,7 @@ pub struct IndexReport {
     pub cancelled: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct IndexProgress {
     pub done: usize,
     pub total: usize,
@@ -142,6 +154,7 @@ pub struct IndexProgress {
 /// A global chat has `project_id = None`; a project chat is scoped to one
 /// project and never appears among the globals.
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Chat {
     pub id: i64,
     pub project_id: Option<i64>,
@@ -153,6 +166,7 @@ pub struct Chat {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StoredMessage {
     pub id: i64,
     pub chat_id: i64,

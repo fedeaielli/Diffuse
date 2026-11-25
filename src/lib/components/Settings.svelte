@@ -3,7 +3,10 @@
   import { THEMES, applyTheme, applyAccent } from '../utils/themes'
   import { focusTrap } from '../utils/focus'
   import ModelsSection from './ModelsSection.svelte'
+  import IndexingSection from './IndexingSection.svelte'
+  import AccountSection from './AccountSection.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
+  import { openExternal } from '../utils/open'
 
   const TABS: { id: SettingsTab; label: string }[] = [
     { id: 'appearance', label: 'Appearance' },
@@ -121,19 +124,51 @@
       {:else if ui.settingsTab === 'models'}
         <ModelsSection />
       {:else if ui.settingsTab === 'indexing'}
-        <p class="note">
-          Watcher, debounce, exclusions, chunk size and reindex controls arrive with the
-          index in M1.
-        </p>
+        <IndexingSection />
       {:else if ui.settingsTab === 'logs'}
-        <p class="note">Log filters and history arrive with the structured log in M5.</p>
-      {:else if ui.settingsTab === 'account'}
         <p class="note">
-          A local profile only: display name and initials. No account, no cloud, no
-          telemetry.
+          Logs are written to the app log folder and include indexing and provider
+          errors, never file contents or keys. The in-app viewer with filters and
+          history arrives with M5.
         </p>
+      {:else if ui.settingsTab === 'account'}
+        <AccountSection />
       {:else}
-        <p class="note">Version 0.1.0 · GPL-3.0-only · Derived from GitPad.</p>
+        <div class="group">
+          <h3>Diffuse 0.1.0</h3>
+          <p class="note">
+            A local-first RAG desktop app: your files are indexed on this machine and
+            only the question and the sources it needs leave it, toward the provider you
+            chose.
+          </p>
+          <p class="note">GPL-3.0-only. UI derived from GitPad at commit 327f105.</p>
+        </div>
+        <div class="group">
+          <h3>Credits</h3>
+          <ul class="credits">
+            <li>GitPad — design system and UI components (GPL-3.0)</li>
+            <li>multilingual-e5-small — local embeddings, MIT</li>
+            <li>fastembed + ONNX Runtime — embedding runtime, Apache-2.0 / MIT</li>
+            <li>PDFium — PDF text extraction, BSD-3-Clause</li>
+          </ul>
+          <div class="row">
+            <button
+              type="button"
+              class="btn"
+              onclick={() => openExternal('https://github.com/fedeaielli/cairn-RAG')}
+            >
+              Source code
+            </button>
+            <button
+              type="button"
+              class="btn"
+              onclick={() => openExternal('https://huggingface.co/intfloat/multilingual-e5-small')}
+            >
+              Embedding model
+            </button>
+          </div>
+          <p class="note">Check for updates is disabled: releases are installed manually.</p>
+        </div>
       {/if}
     </div>
   </section>
@@ -258,6 +293,27 @@
   }
   .choice:hover {
     border-color: var(--accent);
+  }
+  .btn {
+    height: 32px;
+    padding: 0 var(--sp-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-md);
+    cursor: pointer;
+  }
+  .btn:hover {
+    border-color: var(--accent);
+  }
+  .credits {
+    margin: 0 0 var(--sp-2);
+    padding-left: var(--sp-3);
+    color: var(--text);
+    font-size: var(--fs-sm);
+    line-height: 1.6;
   }
   .choice.active {
     background: var(--accent);

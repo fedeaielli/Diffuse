@@ -9,6 +9,7 @@
     regenerate,
     sendQuestion,
   } from '../stores/chats.svelte'
+  import { prefersReducedMotion } from 'svelte/motion'
   import { getActiveProject } from '../stores/projects.svelte'
   import { settings } from '../stores/settings.svelte'
   import { ui, toggleRightPanel } from '../stores/ui.svelte'
@@ -18,14 +19,36 @@
   const model = $derived(settings.value.provider.model || 'No model')
   const hasMessages = $derived(chats.messages.length > 0)
   let scroller: HTMLDivElement | null = $state(null)
+  let atBottom = $state(true)
+
+  const SUGGESTIONS = [
+    'What does this project do?',
+    'Summarize the README.',
+    'Where is deployment documented?',
+  ]
 
   $effect(() => {
-    // Reading the tail keeps the scroll pinned while deltas stream in.
+    // Reading the tail keeps the scroll pinned while deltas stream in, unless
+    // the reader scrolled up to a source.
     const tail = chats.messages.at(-1)
     void tail?.content
     void tail?.reasoning
-    if (scroller) scroller.scrollTop = scroller.scrollHeight
+    if (scroller && atBottom) scroller.scrollTop = scroller.scrollHeight
   })
+
+  function onScroll() {
+    if (!scroller) return
+    atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48
+  }
+
+  function jumpToBottom() {
+    if (!scroller) return
+    atBottom = true
+    scroller.scrollTo({
+      top: scroller.scrollHeight,
+      behavior: prefersReducedMotion.current ? 'auto' : 'smooth',
+    })
+  }
 </script>
 
 <section class="chat" aria-label="Chat">
@@ -73,7 +96,7 @@
     {/if}
   </header>
 
-  <div class="body" bind:this={scroller}>
+  <div class="body" bind:this={scroller} onscroll={onScroll}>
     {#if !hasMessages}
       <div class="empty">
         <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
@@ -87,6 +110,17 @@
             ? 'Type a question to start a global chat. Answers cite the file and line or PDF page they come from.'
             : 'Every answer cites the source it came from.'}
         </p>
+        <div class="suggestions">
+          {#each SUGGESTIONS as suggestion (suggestion)}
+            <button
+              type="button"
+              class="suggestion"
+              onclick={() => void sendQuestion(suggestion)}
+            >
+              {suggestion}
+            </button>
+          {/each}
+        </div>
       </div>
     {:else}
       {#each chats.messages as message (message.id)}
@@ -94,6 +128,14 @@
       {/each}
     {/if}
   </div>
+
+  {#if !atBottom && hasMessages}
+    <button type="button" class="jump" onclick={jumpToBottom}>Jump to latest</button>
+  {/if}
+
+  {#if chats.error}
+    <p class="banner" role="alert">{chats.error}</p>
+  {/if}
 
   <Composer />
 </section>
@@ -178,6 +220,50 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--sp-4) var(--sp-4) 0;
+  }
+  .suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--sp-1);
+    margin-top: var(--sp-2);
+  }
+  .suggestion {
+    padding: var(--sp-1) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface-1);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .suggestion:hover {
+    border-color: var(--accent);
+  }
+  .jump {
+    align-self: center;
+    margin-bottom: var(--sp-1);
+    padding: var(--sp-05) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-xs);
+    cursor: pointer;
+  }
+  .jump:hover {
+    border-color: var(--accent);
+  }
+  .banner {
+    margin: 0 var(--sp-4) var(--sp-1);
+    padding: var(--sp-1) var(--sp-2);
+    border: 1px solid color-mix(in srgb, var(--err) 50%, var(--border));
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--err) 10%, var(--surface-1));
+    color: var(--err);
+    font-size: var(--fs-sm);
   }
   .empty {
     display: flex;

@@ -3,17 +3,26 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use diffuse_core::chat::{self, AskEvent, ChatConfig};
+use diffuse_core::chunk::ChunkOptions;
+use diffuse_core::index::{index_project, IndexOptions};
+use diffuse_core::model::{FileEntry, FileKind, IndexProgress, IndexReport, Project};
+use diffuse_core::parse::{parse, Parsed};
 use diffuse_core::embed::{ensure_model, sha256_file, E5_MODEL_FILE, E5_ONNX_SHA};
 use diffuse_core::keyring;
 use diffuse_core::model::{Chat, NewMessage, StoredMessage};
-use diffuse_core::paths::models_dir;
+use diffuse_core::paths::{checked_root, models_dir, resolve_in_root};
+use diffuse_core::walk::WalkOptions;
 use diffuse_core::settings::AppConfig;
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::state::AppState;
 
 const KEY_NAME: &str = "provider-key";
+/// A preview is read-only text: past this size the rest is not sent to the
+/// webview.
+const PREVIEW_LIMIT: usize = 256 * 1024;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -92,6 +101,7 @@ pub fn provider_key_clear() -> Result<()> {
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderModels {
     models: Vec<String>,
     ms: u128,
@@ -118,6 +128,7 @@ pub fn provider_models(state: State<'_, Arc<AppState>>) -> Result<ProviderModels
 }
 
 #[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ModelStatus {
     ready: bool,
     path: String,
@@ -342,6 +353,235 @@ pub async fn chat_regenerate(
 pub fn chat_stop(state: State<'_, Arc<AppState>>, chat_id: i64) -> Result<()> {
     if let Some(flag) = lock(&state.cancels)?.get(&chat_id) {
         flag.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn projects_list(state: State<'_, Arc<AppState>>) -> Result<Vec<Project>> {
+    lock(&state.db)?.projects().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn project_add(state: State<'_, Arc<AppState>>, path: String) -> Result<Project> {
+    let root = checked_root(std::path::Path::new(&path)).map_err(|e| e.to_string())?;
+    let name = root
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| root.display().to_string());
+    lock(&state.db)?
+        .add_project(&root, &name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn project_remove(state: State<'_, Arc<AppState>>, project_id: i64) -> Result<()> {
+    lock(&state.db)?
+        .remove_project(project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn files_list(state: State<'_, Arc<AppState>>, project_id: i64) -> Result<Vec<FileEntry>> {
+    lock(&state.db)?.files(project_id).map_err(|e| e.to_string())
+}
+
+/// An index run reports through one channel so the UI never polls the DB.
+#[derive(serde::Serialize, Clone)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum IndexEvent {
+    Progress {
+        done: usize,
+        total: usize,
+        file: String,
+    },
+    Done {
+        report: IndexReport,
+    },
+    Error {
+        message: String,
+    },
+}
+
+#[tauri::command]
+pub async fn index_start(
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+    on_event: Channel<IndexEvent>,
+) -> Result<()> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cancel = Arc::new(AtomicBool::new(false));
+        lock(&state.index_cancels)?.insert(project_id, cancel.clone());
+        let result = (|| -> Result<IndexReport> {
+            let embedder = state
+                .embedder()
+                .ok_or_else(|| "Download the embedding model in Settings → Models first".to_string())?;
+            let project = lock(&state.db)?
+                .project(project_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "project not found".to_string())?;
+            let indexing = lock(&state.config)?.indexing.clone();
+            let options = IndexOptions {
+                walk: WalkOptions {
+                    max_text_bytes: indexing.max_text_bytes,
+                    max_pdf_bytes: indexing.max_pdf_bytes,
+                    excludes: indexing.excludes,
+                },
+                chunks: ChunkOptions {
+                    max_tokens: indexing.chunk_tokens as usize,
+                    overlap: indexing.overlap_tokens as usize,
+                },
+            };
+            let mut db = lock(&state.db)?;
+            let report = index_project(
+                &mut db,
+                &project,
+                embedder.as_ref(),
+                &options,
+                &cancel,
+                |IndexProgress { done, total, file }| {
+                    let _ = on_event.send(IndexEvent::Progress { done, total, file });
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            db.touch_project(project_id).map_err(|e| e.to_string())?;
+            Ok(report)
+        })();
+        lock(&state.index_cancels)?.remove(&project_id);
+        match result {
+            Ok(report) => {
+                let _ = on_event.send(IndexEvent::Done { report });
+                Ok(())
+            }
+            Err(message) => {
+                let _ = on_event.send(IndexEvent::Error {
+                    message: message.clone(),
+                });
+                Err(message)
+            }
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn index_cancel(state: State<'_, Arc<AppState>>, project_id: i64) -> Result<()> {
+    if let Some(flag) = lock(&state.index_cancels)?.get(&project_id) {
+        flag.store(true, Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+fn resolved(state: &AppState, project_id: i64, rel_path: &str) -> Result<(std::path::PathBuf, FileKind)> {
+    let project = lock(&state.db)?
+        .project(project_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "project not found".to_string())?;
+    let path = resolve_in_root(std::path::Path::new(&project.path), rel_path)
+        .map_err(|e| e.to_string())?;
+    Ok((path, FileKind::from_path(rel_path)))
+}
+
+#[derive(serde::Serialize)]
+pub struct FilePreview {
+    path: String,
+    kind: &'static str,
+    text: String,
+    truncated: bool,
+}
+
+#[tauri::command]
+pub fn file_preview(
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+    rel_path: String,
+) -> Result<FilePreview> {
+    let (path, kind) = resolved(&state, project_id, &rel_path)?;
+    let text = match parse(&path, kind).map_err(|e| e.to_string())? {
+        Parsed::Document(document) => {
+            if document.pages.is_empty() {
+                document.text
+            } else {
+                document
+                    .pages
+                    .iter()
+                    .map(|page| format!("— page {} —\n{}", page.number, page.text))
+                    .collect::<Vec<_>>()
+                    .join("\n\n")
+            }
+        }
+        Parsed::NoText => String::new(),
+        Parsed::Unsupported => return Err("This file type has no preview".into()),
+    };
+    let truncated = text.len() > PREVIEW_LIMIT;
+    // ponytail: byte cut, may split a UTF-8 sequence; the UI only displays it.
+    let text = if truncated {
+        String::from_utf8_lossy(&text.as_bytes()[..PREVIEW_LIMIT]).into_owned()
+    } else {
+        text
+    };
+    Ok(FilePreview {
+        path: path.display().to_string(),
+        kind: kind.as_str(),
+        text,
+        truncated,
+    })
+}
+
+#[tauri::command]
+pub fn file_open(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+    rel_path: String,
+) -> Result<()> {
+    let (path, _) = resolved(&state, project_id, &rel_path)?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataStats {
+    data_dir: String,
+    models_dir: String,
+    db_bytes: u64,
+    model_bytes: u64,
+}
+
+#[tauri::command]
+pub fn data_stats(state: State<'_, Arc<AppState>>) -> DataStats {
+    let model_path = model_path();
+    DataStats {
+        data_dir: state.data_dir.display().to_string(),
+        models_dir: models_dir().display().to_string(),
+        // The WAL file counts too, or a busy DB looks tiny.
+        db_bytes: ["diffuse.db", "diffuse.db-wal"]
+            .iter()
+            .filter_map(|name| std::fs::metadata(state.data_dir.join(name)).ok())
+            .map(|meta| meta.len())
+            .sum(),
+        model_bytes: std::fs::metadata(&model_path).map(|meta| meta.len()).unwrap_or(0),
+    }
+}
+
+#[tauri::command]
+pub fn settings_export(state: State<'_, Arc<AppState>>, path: String) -> Result<()> {
+    let config = lock(&state.config)?.clone();
+    config
+        .save(std::path::Path::new(&path))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn data_reset(state: State<'_, Arc<AppState>>, remove_model: bool) -> Result<()> {
+    lock(&state.db)?.reset_data().map_err(|e| e.to_string())?;
+    if remove_model {
+        state.reset_embedder();
+        let _ = std::fs::remove_file(model_path());
     }
     Ok(())
 }

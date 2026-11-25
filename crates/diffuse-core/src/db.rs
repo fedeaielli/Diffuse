@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
-use crate::model::{Chat, Chunk, FileKind, FileStatus, Hit, NewMessage, Project, StoredMessage};
+use crate::model::{Chat, Chunk, FileEntry, FileKind, FileStatus, Hit, NewMessage, Project, StoredMessage};
 
 pub struct Db {
     conn: Connection,
@@ -230,6 +230,31 @@ impl Db {
         )?;
         let rows = stmt.query_map([], row_to_project)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn files(&self, project_id: i64) -> Result<Vec<FileEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT rel_path, kind, status, error, size FROM files
+             WHERE project_id = ?1 ORDER BY rel_path",
+        )?;
+        let rows = stmt.query_map(params![project_id], |row| {
+            Ok(FileEntry {
+                rel_path: row.get(0)?,
+                kind: row.get(1)?,
+                status: row.get(2)?,
+                error: row.get(3)?,
+                size: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Removes every project, chat and cached vector. Settings and the model
+    /// weights live outside the DB and survive.
+    pub fn reset_data(&mut self) -> Result<()> {
+        self.conn.execute_batch("DELETE FROM projects; DELETE FROM chats; DELETE FROM meta;")?;
+        self.vector_cache.borrow_mut().clear();
+        Ok(())
     }
 
     pub fn remove_project(&mut self, id: i64) -> Result<()> {
@@ -800,6 +825,40 @@ mod tests {
         db.delete_chat(chat.id).unwrap();
         assert!(db.messages(chat.id).unwrap().is_empty());
         assert!(db.chats().unwrap().is_empty());
+    }
+
+    #[test]
+    fn files_are_listed_and_reset_clears_every_owner() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(dir.path(), "demo").unwrap();
+        db.ingest_file(
+            project.id,
+            Ingest {
+                rel_path: "a.md",
+                hash: "a",
+                size: 1,
+                mtime: 1,
+                kind: FileKind::Markdown,
+                status: FileStatus::Indexed,
+                error: None,
+                chunks: &[chunk("hello")],
+                vectors: vec![Vec::new()],
+                model: "fake",
+                dim: 0,
+            },
+        )
+        .unwrap();
+        let files = db.files(project.id).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].rel_path, "a.md");
+        assert_eq!(files[0].status, "indexed");
+
+        db.create_chat(Some(project.id), "chat").unwrap();
+        db.reset_data().unwrap();
+        assert!(db.projects().unwrap().is_empty());
+        assert!(db.chats().unwrap().is_empty());
+        assert!(db.files(project.id).unwrap().is_empty());
     }
 
     #[test]

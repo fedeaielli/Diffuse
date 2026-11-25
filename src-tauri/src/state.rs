@@ -15,9 +15,12 @@ pub struct AppState {
     pub db: Mutex<Db>,
     pub config: Mutex<AppConfig>,
     pub config_path: PathBuf,
+    pub data_dir: PathBuf,
     embedder: Mutex<Option<Arc<FastEmbedder>>>,
     /// One flag per streaming chat, so Stop reaches the worker thread.
     pub cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
+    /// Same, keyed by project id, kept apart from the chat flags.
+    pub index_cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
 }
 
 impl AppState {
@@ -30,8 +33,10 @@ impl AppState {
             db: Mutex::new(db),
             config: Mutex::new(config),
             config_path,
+            data_dir: data_dir.to_path_buf(),
             embedder: Mutex::new(None),
             cancels: Mutex::new(HashMap::new()),
+            index_cancels: Mutex::new(HashMap::new()),
         })
     }
 

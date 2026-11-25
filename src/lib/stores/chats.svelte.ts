@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { pushToast } from './toasts.svelte'
+import { getActiveProject } from './projects.svelte'
 
 export interface Chat {
   id: number
@@ -85,10 +86,27 @@ export function projectChats(projectId: number): Chat[] {
 export function citationsOf(message: ChatMessage): Citation[] {
   if (!message.citationsJson) return []
   try {
-    return JSON.parse(message.citationsJson) as Citation[]
+    const parsed = JSON.parse(message.citationsJson) as (Citation & { chunk_id?: number })[]
+    // Rows written before the camelCase rename keep working after an update.
+    return parsed.map((citation) => ({
+      ...citation,
+      chunkId: citation.chunkId ?? citation.chunk_id ?? 0,
+    }))
   } catch {
     return []
   }
+}
+
+/// After a data reset there is nothing left to show, and no chat points at a
+/// row that no longer exists.
+export function clearChats() {
+  chats.items = []
+  chats.activeId = null
+  chats.messages = []
+  chats.sources = []
+  chats.citations = []
+  chats.error = ''
+  chats.degraded = false
 }
 
 export async function loadChats() {
@@ -263,6 +281,22 @@ async function finish(chatId: number) {
   chats.streaming = false
   await loadMessages(chatId)
   await loadChats()
+}
+
+/// A new chat inherits the active project scope, or is global.
+export async function newChatForScope() {
+  return createChat(getActiveProject()?.id ?? null)
+}
+
+export async function askAboutFile(projectId: number, relPath: string) {
+  let chat = getActiveChat()
+  if (!chat || chat.projectId !== projectId) chat = await createChat(projectId)
+  if (!chat || chats.streaming) return
+  await run(
+    chat.id,
+    'chat_send',
+    `Explain what ${relPath} contains and how it is used, citing the relevant parts.`,
+  )
 }
 
 export async function sendQuestion(question: string) {

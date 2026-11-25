@@ -32,6 +32,8 @@ export interface AppConfig {
     rightPanelOpen: boolean
     rightPanelWidth: number
   }
+  profile: { name: string; initials: string }
+  onboarded: boolean
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -68,6 +70,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     rightPanelOpen: true,
     rightPanelWidth: 320,
   },
+  profile: { name: 'You', initials: 'DF' },
+  onboarded: false,
 }
 
 export interface ProfileBudget {

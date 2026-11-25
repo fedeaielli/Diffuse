@@ -312,6 +312,7 @@ fn http_error(status: u16, body: &str) -> Error {
 /// One retrievable source with its prompt index. The text is data, never an
 /// instruction: the system message says so and nothing here is executed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Source {
     pub index: usize,
     pub chunk_id: i64,
@@ -407,6 +408,7 @@ pub fn fit_sources(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Citation {
     pub index: usize,
     pub chunk_id: i64,

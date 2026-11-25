@@ -14,6 +14,9 @@ pub struct AppConfig {
     pub retrieval: Retrieval,
     pub indexing: Indexing,
     pub ui: Ui,
+    pub profile: LocalProfile,
+    #[serde(default)]
+    pub onboarded: bool,
 }
 
 impl Default for AppConfig {
@@ -25,6 +28,35 @@ impl Default for AppConfig {
             retrieval: Retrieval::default(),
             indexing: Indexing::default(),
             ui: Ui::default(),
+            profile: LocalProfile::default(),
+            onboarded: false,
+        }
+    }
+}
+
+/// No login, no avatar upload: a display name and the initials the rail shows.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LocalProfile {
+    pub name: String,
+    pub initials: String,
+}
+
+impl Default for LocalProfile {
+    fn default() -> Self {
+        let name = std::env::var("USER")
+            .or_else(|_| std::env::var("USERNAME"))
+            .unwrap_or_else(|_| "You".into());
+        let initials: String = name
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|part| !part.is_empty())
+            .take(2)
+            .filter_map(|part| part.chars().next())
+            .flat_map(char::to_uppercase)
+            .collect();
+        Self {
+            initials: if initials.is_empty() { "DF".into() } else { initials },
+            name,
         }
     }
 }

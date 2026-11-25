@@ -61,6 +61,17 @@ pub fn run() {
             commands::chat_send,
             commands::chat_regenerate,
             commands::chat_stop,
+            commands::projects_list,
+            commands::project_add,
+            commands::project_remove,
+            commands::files_list,
+            commands::index_start,
+            commands::index_cancel,
+            commands::file_preview,
+            commands::file_open,
+            commands::data_stats,
+            commands::settings_export,
+            commands::data_reset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Diffuse");

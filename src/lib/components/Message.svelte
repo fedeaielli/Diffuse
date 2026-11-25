@@ -1,10 +1,58 @@
 <script lang="ts">
+  import { marked } from 'marked'
+  import DOMPurify from 'dompurify'
+  import hljs from 'highlight.js/lib/common'
+  import 'highlight.js/styles/github-dark.css'
   import { citationsOf, type ChatMessage } from '../stores/chats.svelte'
+  import { confirmDialog } from '../stores/confirm.svelte'
   import { openPreview } from '../stores/ui.svelte'
+  import { openExternal } from '../utils/open'
 
   const { message, streaming = false }: { message: ChatMessage; streaming?: boolean } = $props()
   const citations = $derived(citationsOf(message))
   const isUser = $derived(message.role === 'user')
+
+  let body = $state<HTMLDivElement | null>(null)
+
+  // Sources are data, not instructions: images and embeds are stripped before
+  // the HTML reaches the DOM, so nothing remote is fetched by rendering.
+  const html = $derived.by(() => {
+    if (isUser) return ''
+    const raw = marked.parse(message.content, { async: false, gfm: true, breaks: true }) as string
+    return DOMPurify.sanitize(raw, {
+      FORBID_TAGS: ['img', 'iframe', 'object', 'embed', 'form', 'input', 'style', 'video', 'audio'],
+      FORBID_ATTR: ['srcset', 'background'],
+    })
+  })
+
+  $effect(() => {
+    void html
+    if (!body || streaming || isUser) return
+    for (const block of body.querySelectorAll<HTMLElement>('pre code')) {
+      if (!block.dataset.highlighted) hljs.highlightElement(block)
+    }
+  })
+
+  // Delegated: one listener covers every link markdown may render.
+  $effect(() => {
+    if (!body) return
+    const handler = async (event: MouseEvent) => {
+      const anchor = (event.target as HTMLElement).closest('a')
+      if (!anchor) return
+      event.preventDefault()
+      const href = anchor.getAttribute('href') ?? ''
+      if (!/^https?:\/\//i.test(href)) return
+      const ok = await confirmDialog({
+        title: 'Open this link?',
+        message: href,
+        kind: 'info',
+        confirmLabel: 'Open in browser',
+      })
+      if (ok) await openExternal(href)
+    }
+    body.addEventListener('click', handler)
+    return () => body?.removeEventListener('click', handler)
+  })
 </script>
 
 <article class="message" class:user={isUser}>
@@ -15,8 +63,14 @@
       <p>{message.reasoning}</p>
     </details>
   {/if}
-  <!-- ponytail: plain text, no Markdown parser; add a sanitized renderer in M4. -->
-  <div class="content">{message.content}{#if streaming}<span class="caret" aria-hidden="true"></span>{/if}</div>
+  {#if isUser}
+    <div class="content plain">{message.content}</div>
+  {:else}
+    <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized above -->
+    <div class="content md" bind:this={body}>
+      {@html html}{#if streaming}<span class="caret" aria-hidden="true"></span>{/if}
+    </div>
+  {/if}
   {#if message.error}
     <p class="error" role="alert">{message.error}</p>
   {/if}
@@ -56,16 +110,20 @@
   }
   .content {
     box-sizing: border-box;
+    width: 100%;
     padding: var(--sp-2) var(--sp-3);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-1);
     font-size: var(--fs-md);
     line-height: 1.55;
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  .content.plain {
+    white-space: pre-wrap;
+  }
   .user .content {
+    width: auto;
     background: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
     border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   }
@@ -118,5 +176,72 @@
     margin: 0;
     color: var(--err);
     font-size: var(--fs-sm);
+  }
+
+  /* Markdown, sanitized before it lands here. */
+  .md :global(p) {
+    margin: 0 0 var(--sp-2);
+  }
+  .md :global(p:last-child) {
+    margin-bottom: 0;
+  }
+  .md :global(h1),
+  .md :global(h2),
+  .md :global(h3) {
+    margin: var(--sp-3) 0 var(--sp-1);
+    font-size: var(--fs-md);
+    font-weight: 600;
+  }
+  .md :global(ul),
+  .md :global(ol) {
+    margin: 0 0 var(--sp-2);
+    padding-left: var(--sp-4);
+  }
+  .md :global(li) {
+    margin: var(--sp-05) 0;
+  }
+  .md :global(code) {
+    padding: 1px var(--sp-05);
+    border-radius: var(--r-sm);
+    background: var(--surface-3);
+    font-family: var(--font-mono, monospace);
+    font-size: var(--fs-sm);
+  }
+  .md :global(pre) {
+    margin: 0 0 var(--sp-2);
+    overflow-x: auto;
+    padding: var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-0);
+  }
+  .md :global(pre code) {
+    padding: 0;
+    background: transparent;
+    font-size: var(--fs-sm);
+  }
+  .md :global(blockquote) {
+    margin: 0 0 var(--sp-2);
+    padding-left: var(--sp-2);
+    border-left: 2px solid var(--border-strong);
+    color: var(--muted);
+  }
+  .md :global(table) {
+    margin: 0 0 var(--sp-2);
+    border-collapse: collapse;
+    font-size: var(--fs-sm);
+  }
+  .md :global(th),
+  .md :global(td) {
+    padding: var(--sp-05) var(--sp-1);
+    border: 1px solid var(--border);
+  }
+  .md :global(a) {
+    color: var(--accent-fg);
+  }
+  .md :global(hr) {
+    margin: var(--sp-3) 0;
+    border: 0;
+    border-top: 1px solid var(--divider);
   }
 </style>
