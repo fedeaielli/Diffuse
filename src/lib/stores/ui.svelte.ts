@@ -1,0 +1,45 @@
+export type View = 'chats' | 'projects' | 'files'
+
+export type SettingsTab =
+  | 'appearance'
+  | 'models'
+  | 'indexing'
+  | 'logs'
+  | 'account'
+  | 'about'
+
+export const ui = $state({
+  activeView: 'chats' as View,
+  sidebarOpen: true,
+  sidebarWidth: 260,
+  rightPanelOpen: true,
+  rightPanelWidth: 320,
+  settingsOpen: false,
+  settingsTab: 'appearance' as SettingsTab,
+  commandOpen: false,
+  theme: 'dark',
+  accent: '#0078d4',
+})
+
+/// Clicking the active rail item folds the panel, like GitPad.
+export function selectView(view: View) {
+  if (ui.activeView === view && ui.sidebarOpen) {
+    ui.sidebarOpen = false
+    return
+  }
+  ui.activeView = view
+  ui.sidebarOpen = true
+}
+
+export function toggleSidebar() {
+  ui.sidebarOpen = !ui.sidebarOpen
+}
+
+export function toggleRightPanel() {
+  ui.rightPanelOpen = !ui.rightPanelOpen
+}
+
+export function openSettings(tab: SettingsTab = 'appearance') {
+  ui.settingsTab = tab
+  ui.settingsOpen = true
+}
