@@ -1,0 +1,26 @@
+# Maintainer: Fede <fedeaielli@users.noreply.github.com>
+pkgname=cairn
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Local RAG for your files: index a folder, ask questions, get citations"
+arch=('x86_64')
+url="https://github.com/fedeaielli/cairn-RAG"
+license=('GPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'librsvg')
+makedepends=('cargo' 'npm' 'rust')
+source=("$pkgname::git+$url.git#tag=v$pkgver")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname"
+  npm ci
+  npm run build
+  cargo build --release --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 src-tauri/target/release/cairn "$pkgdir/usr/bin/cairn"
+  install -Dm644 cairn.desktop "$pkgdir/usr/share/applications/cairn.desktop"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/pixmaps/cairn.png"
+}

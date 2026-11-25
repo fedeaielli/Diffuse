@@ -1244,6 +1244,22 @@ mod tests {
     }
 
     #[test]
+    fn open_path_stays_inside_the_project() {
+        let root = std::env::temp_dir().join(format!("cairn-open-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("ok.md"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/passwd", root.join("escape.md")).unwrap();
+        let db = crate::Db::in_memory().unwrap();
+        let project_id = db.ensure_project(&root).unwrap();
+        assert!(safe_open_path(&db, project_id, "ok.md").is_ok());
+        assert!(safe_open_path(&db, project_id, "../../etc/passwd").is_err());
+        #[cfg(unix)]
+        assert!(safe_open_path(&db, project_id, "escape.md").is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn index_gate_is_exclusive_and_released_on_drop() {
         let gate = acquire_index_gate(Duration::ZERO).unwrap();
         assert!(acquire_index_gate(Duration::ZERO).is_err());

@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.1.0 — M7: packaging e qualità
+
+### Aggiunto
+
+- `npm run tauri build -- --bundles appimage` produce un AppImage da 114,73 MiB.
+- `packaging/PKGBUILD`: build Arch da `v0.1.0` (npm + cargo, installa binario,
+  `.desktop` e icona); sintassi verificata con `bash -n`.
+- `.github/workflows/release.yml`: matrix Linux/Windows su tag `v*`, bundle
+  AppImage e NSIS con upload degli artifact; `ci.yml` esegue anche `npm test`.
+- 4 test vitest (focus trap, navigazione listbox, rubber band, tre temi e
+  reduced motion) e un test Rust per `../..` e symlink fuori root.
+- Rimosso `resist()` non usato e con bug a `min = 0`; resta `rubberband()`.
+
+### Misurato
+
+- Ambiente: Arch Linux x86_64, 8 core (taskset 0-7), model e5-small fp32,
+  rustc 1.100.0. Metodo: 3 DB nuovi per run, `ru_maxrss` per il core; sampler
+  `/proc` ogni 0,5 s per 130 s e somma `VmRSS` dell'albero cairn+WebKit per l'app.
+- Core, 1213 chunk del repo GitPad: 14,0 / 11,5 / 14,1 chunk/s (mediana 14,0,
+  min–max 11,5–14,1); picco RSS 1387 / 1388 / 1387 MB (mediana 1387).
+- App, 6 run: 2038,3 / 1738,8 / 1743,1 / 1735,4 / 1966,2 / 1966,7 MB
+  (mediana 1854,7, min–max 1735,4–2038,3). Gate provvisorio 2000 MB:
+  5 run dentro, 1 fuori del 1,9%.
+- Release binario 51 MB, `ldd` senza `libonnxruntime` (ORT linkato statico).
+  AppImage avviato con `APPIMAGE_EXTRACT_AND_RUN=1`: indicizzato un progetto
+  (`a.md` → `indexed`, 1 chunk) senza server Vite.
+- Gate retrieval fake: recall@5 1.000, MRR 0.893, 28 domande (senza regressione).
+- `cargo test --workspace` (45 test), `src-tauri cargo test` (10 test),
+  `npm test` (4 test), `npm run check` e `npm run build` verdi.
+
+### Non verificabile qui
+
+- NSIS: richiede `windows-latest`, non cross-compilabile da Linux.
+- PKGBUILD: `makepkg` presente ma `makechrootpkg` assente; packaging chroot
+  non eseguito.
+- Provider LLM/vision cloud reali (nessuna chiave); click-through UI senza
+  automazione di input; GPU del gruppo render non accessibile.
+- Holdout: già consumato una sola volta alla sigillatura (9/9 risposte,
+  1/1 astensione, MRR 0,944 in `SEALED.md` e `baseline.json`); non rieseguito.
+
+### Rischio residuo
+
+- Un run su 6 supera il gate app provvisorio di 2,0 GB. La varianza è nel
+  webview/ORT, non nella cache vettoriale; il gate non è stato ricalibrato.
+
+
 ## 0.1.0 — M6b: immagini via vision
 
 ### Aggiunto

@@ -3,7 +3,9 @@
 Local-first RAG desktop app for Arch Linux and Windows. Tauri 2 + Svelte 5,
 Rust core. UI and design system derived from GitPad; GPL-3.0.
 
-Status: core validated (M0.5). The desktop UI is not implemented yet.
+Status: v1 feature-complete. Core, settings, persisted chat, watcher, retrieval
+and opt-in vision indexing are implemented; see `CHANGELOG.md` for what was
+verified and what is still unverified.
 
 ```bash
 cargo test --workspace
@@ -12,8 +14,16 @@ cargo run --release -p cairn-cli -- eval <folder> --db /tmp/cairn.db \
   --set fixtures/eval/questions.json
 ```
 
-Use `--fake` with no model download for a deterministic smoke test. Full
-context in `PROJECT.md`, `SPEC.md`, `STRUCTURE.md`, `TASK.md`, `AGENTS.md`.
+Use `--fake` with no model download for a deterministic smoke test.
+
+```bash
+npm ci && npm run tauri build -- --bundles appimage   # Linux
+npm ci && npm run tauri build -- --bundles nsis       # Windows
+makepkg -s                                           # packaging/PKGBUILD
+```
+
+Full context in `PROJECT.md`, `SPEC.md`, `STRUCTURE.md`, `TASK.md`,
+`CHANGELOG.md`, `AGENTS.md`.
 
 ## Ollama da WSL/Linux
 
