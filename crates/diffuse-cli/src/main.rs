@@ -3,19 +3,23 @@ use std::process::ExitCode;
 use std::sync::atomic::AtomicBool;
 
 use diffuse_core::db::Db;
-use diffuse_core::embed::{Embedder, FakeEmbedder};
+use diffuse_core::embed::{ensure_model, Embedder, FakeEmbedder, FastEmbedder};
 use diffuse_core::eval::{self, GoldenSet};
 use diffuse_core::index::{index_project, IndexOptions};
 use diffuse_core::model::IndexProgress;
-use diffuse_core::paths::checked_root;
+use diffuse_core::paths::{checked_root, models_dir};
+use diffuse_core::settings::RetrievalMode;
 
 struct Args {
     command: String,
     dir: Option<PathBuf>,
     db: Option<PathBuf>,
     set: Option<PathBuf>,
+    models: PathBuf,
+    model_file: Option<PathBuf>,
     name: Option<String>,
     k: u32,
+    mode: RetrievalMode,
     json: bool,
     fake: bool,
 }
@@ -29,19 +33,30 @@ impl Args {
             dir: None,
             db: None,
             set: None,
+            models: models_dir(),
+            model_file: None,
             name: None,
             k: 5,
+            mode: RetrievalMode::Hybrid,
             json: false,
             fake: false,
         };
         while let Some(arg) = iter.next() {
-            let mut take = |name: &str| {
-                iter.next().ok_or_else(|| format!("{name} needs a value"))
-            };
+            let mut take = |name: &str| iter.next().ok_or_else(|| format!("{name} needs a value"));
             match arg.as_str() {
                 "--db" => args.db = Some(take("--db")?.into()),
                 "--set" => args.set = Some(take("--set")?.into()),
+                "--models" => args.models = take("--models")?.into(),
+                "--model-file" => args.model_file = Some(take("--model-file")?.into()),
                 "--name" => args.name = Some(take("--name")?),
+                "--mode" => {
+                    args.mode = match take("--mode")?.as_str() {
+                        "fts" => RetrievalMode::Fts,
+                        "vector" => RetrievalMode::Vector,
+                        "hybrid" => RetrievalMode::Hybrid,
+                        other => return Err(format!("unknown mode: {other}")),
+                    }
+                }
                 "--k" => args.k = take("--k")?.parse().map_err(|_| "--k must be a number")?,
                 "--json" => args.json = true,
                 "--fake" => args.fake = true,
@@ -76,9 +91,6 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let args = Args::parse()?;
-    if !args.fake {
-        return Err("only --fake is available until M2 adds the ONNX embedder".into());
-    }
     let root = checked_root(args.dir.as_ref().unwrap()).map_err(|e| e.to_string())?;
     let db_path = args.db.as_ref().unwrap();
     let mut db = Db::open(db_path).map_err(|e| e.to_string())?;
@@ -88,14 +100,30 @@ fn run() -> Result<(), String> {
         .or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()))
         .unwrap_or_else(|| "project".into());
     let project = db.add_project(&root, &name).map_err(|e| e.to_string())?;
-    let embedder: Box<dyn Embedder> = Box::new(FakeEmbedder::new());
+
+    let fake;
+    let fast;
+    let embedder: &dyn Embedder = if args.fake {
+        fake = FakeEmbedder::new();
+        &fake
+    } else {
+        let model_path = ensure_model(
+            &args.models,
+            args.model_file.as_deref(),
+            print_model_progress,
+        )
+        .map_err(|e| e.to_string())?;
+        eprintln!("model: {}", model_path.display());
+        fast = FastEmbedder::load(&args.models, 4).map_err(|e| e.to_string())?;
+        &fast
+    };
 
     match args.command.as_str() {
         "index" => {
             let report = index_project(
                 &mut db,
                 &project,
-                embedder.as_ref(),
+                embedder,
                 &IndexOptions::default(),
                 &AtomicBool::new(false),
                 print_progress,
@@ -130,7 +158,7 @@ fn run() -> Result<(), String> {
             index_project(
                 &mut db,
                 &project,
-                embedder.as_ref(),
+                embedder,
                 &IndexOptions::default(),
                 &AtomicBool::new(false),
                 print_progress,
@@ -140,15 +168,18 @@ fn run() -> Result<(), String> {
                 std::fs::File::open(args.set.as_ref().unwrap()).map_err(|e| e.to_string())?,
             )
             .map_err(|e| e.to_string())?;
-            let report = eval::run(&db, Some(project.id), &golden, args.k).map_err(|e| e.to_string())?;
+            let report = eval::run(&db, Some(project.id), &golden, args.k, args.mode, Some(embedder))
+                .map_err(|e| e.to_string())?;
             if args.json {
                 println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
             } else {
                 println!(
-                    "recall@{} {:.2}  mrr {:.2}  ({} questions, {} abstentions, {}/{} correct)",
+                    "recall@{} {:.2}  mrr {:.2}  p50 {} ms  p95 {} ms  ({} questions, {} abstentions, {}/{} correct)",
                     report.k,
                     report.recall,
                     report.mrr,
+                    report.p50_ms,
+                    report.p95_ms,
                     report.total,
                     report.abstain_total,
                     report.abstain_correct,
@@ -169,5 +200,16 @@ fn run() -> Result<(), String> {
 fn print_progress(progress: IndexProgress) {
     if progress.total == 0 || progress.done + 1 == progress.total || progress.done % 25 == 0 {
         eprintln!("{}/{} {}", progress.done + 1, progress.total, progress.file);
+    }
+}
+
+fn print_model_progress(done: u64, total: Option<u64>) {
+    let mib = done / (1024 * 1024);
+    if mib == 0 || mib % 16 != 0 {
+        return;
+    }
+    match total {
+        Some(total) => eprintln!("model: {mib}/{} MiB", total / (1024 * 1024)),
+        None => eprintln!("model: {mib} MiB"),
     }
 }

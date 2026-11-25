@@ -3,8 +3,10 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
+use crate::embed::Embedder;
 use crate::error::Result;
-use crate::retrieve;
+use crate::retrieve::{self, SearchOptions};
+use crate::settings::RetrievalMode;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct GoldenSet {
@@ -42,22 +44,41 @@ pub struct EvalReport {
     pub mrr: f32,
     pub abstain_total: usize,
     pub abstain_correct: usize,
+    pub p50_ms: u128,
+    pub p95_ms: u128,
     pub results: Vec<QuestionResult>,
 }
 
-/// FTS-only evaluation. M2 adds hybrid retrieval and the real embedding model;
-/// this shape stays so the CI gate reads the same report.
-pub fn run(db: &Db, project_id: Option<i64>, golden: &GoldenSet, k: u32) -> Result<EvalReport> {
+pub fn run(
+    db: &Db,
+    scope: Option<i64>,
+    golden: &GoldenSet,
+    k: u32,
+    mode: RetrievalMode,
+    embedder: Option<&dyn Embedder>,
+) -> Result<EvalReport> {
     let mut results = Vec::with_capacity(golden.questions.len());
     let mut reciprocal = 0.0f32;
     let mut found = 0usize;
     let mut abstain_total = 0usize;
     let mut abstain_correct = 0usize;
+    let mut latencies: Vec<u128> = Vec::with_capacity(golden.questions.len());
 
     for question in &golden.questions {
         let started = Instant::now();
-        let hits = retrieve::search(db, project_id, &question.question, k)?;
+        let hits = retrieve::search(
+            db,
+            scope,
+            &question.question,
+            SearchOptions {
+                mode,
+                top_k: k,
+                min_term_hits: 1,
+                embedder,
+            },
+        )?;
         let elapsed = started.elapsed().as_millis();
+        latencies.push(elapsed);
         let retrieved: Vec<String> = hits.iter().map(|hit| hit.rel_path.clone()).collect();
 
         if question.expected.is_empty() {
@@ -97,6 +118,14 @@ pub fn run(db: &Db, project_id: Option<i64>, golden: &GoldenSet, k: u32) -> Resu
         });
     }
 
+    latencies.sort_unstable();
+    let percentile = |p: f32| -> u128 {
+        if latencies.is_empty() {
+            return 0;
+        }
+        let index = ((latencies.len() - 1) as f32 * p).round() as usize;
+        latencies[index]
+    };
     let answered = golden.questions.len() - abstain_total;
     Ok(EvalReport {
         k,
@@ -105,6 +134,8 @@ pub fn run(db: &Db, project_id: Option<i64>, golden: &GoldenSet, k: u32) -> Resu
         mrr: if answered == 0 { 0.0 } else { reciprocal / answered as f32 },
         abstain_total,
         abstain_correct,
+        p50_ms: percentile(0.50),
+        p95_ms: percentile(0.95),
         results,
     })
 }
@@ -112,7 +143,7 @@ pub fn run(db: &Db, project_id: Option<i64>, golden: &GoldenSet, k: u32) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chunk::ChunkOptions;
+    use crate::embed::FakeEmbedder;
     use crate::index::{index_project, IndexOptions};
     use crate::model::Project;
     use std::sync::atomic::AtomicBool;
@@ -128,7 +159,7 @@ mod tests {
         index_project(
             db,
             &project,
-            &crate::embed::FakeEmbedder::new(),
+            &FakeEmbedder::new(),
             &IndexOptions::default(),
             &AtomicBool::new(false),
             |_| {},
@@ -144,7 +175,7 @@ mod tests {
         let root = dir.path().join("corpus");
         std::fs::create_dir(&root).unwrap();
         let project = seed(&mut db, &root);
-        let _ = ChunkOptions::default();
+        let embedder = FakeEmbedder::new();
 
         let golden = GoldenSet {
             questions: vec![
@@ -160,11 +191,26 @@ mod tests {
                     category: "food".into(),
                     expected: vec!["food.md".into()],
                 },
+                GoldenQuestion {
+                    id: "q3".into(),
+                    question: "chocolate cake".into(),
+                    category: "abstain".into(),
+                    expected: Vec::new(),
+                },
             ],
         };
-        let report = run(&db, Some(project.id), &golden, 5).unwrap();
+        let report = run(
+            &db,
+            Some(project.id),
+            &golden,
+            5,
+            RetrievalMode::Hybrid,
+            Some(&embedder),
+        )
+        .unwrap();
         assert_eq!(report.recall, 1.0);
         assert!(report.mrr > 0.0);
+        assert_eq!(report.abstain_correct, 1);
         assert_eq!(report.results[0].rank, Some(1));
     }
 }

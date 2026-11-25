@@ -36,6 +36,19 @@ fn system_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// Where the pinned ONNX weights live. XDG on Linux, LocalAppData on Windows,
+/// so a user-writable cache survives app updates.
+pub fn models_dir() -> PathBuf {
+    if let Some(data) = std::env::var_os("XDG_DATA_HOME").or_else(|| std::env::var_os("LOCALAPPDATA")) {
+        return PathBuf::from(data).join("diffuse").join("models");
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    home.join(".local").join("share").join("diffuse").join("models")
+}
+
 /// Resolve a frontend-supplied relative path inside `root`. Canonicalizes, so
 /// `..`, absolute paths and symlinks out of the root are all refused.
 pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf> {

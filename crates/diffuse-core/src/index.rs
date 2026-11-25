@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::chunk::{chunk_text, ChunkOptions};
+use crate::chunk::{chunk_pages, chunk_text, ChunkOptions};
 use crate::db::{Db, Ingest};
 use crate::embed::Embedder;
 use crate::error::Result;
@@ -145,7 +145,11 @@ pub fn index_project(
                 keep.push(candidate.rel.clone());
             }
             Ok(Parsed::Document(document)) => {
-                let chunks = chunk_text(&document.text, opts.chunks)?;
+                let chunks = if document.pages.is_empty() {
+                    chunk_text(&document.text, opts.chunks)?
+                } else {
+                    chunk_pages(&document.pages, opts.chunks)?
+                };
                 if chunks.is_empty() {
                     db.ingest_file(
                         project.id,
@@ -239,6 +243,37 @@ mod tests {
         let third = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
         assert_eq!(third.files_skipped, 2);
         assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+    }
+
+    #[test]
+    fn indexes_pdfs_with_page_locators() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pdf");
+        for name in ["report.pdf", "blank.pdf"] {
+            std::fs::copy(fixtures.join(name), root.join(name)).unwrap();
+        }
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        let embedder = FakeEmbedder::new();
+        let report = index_project(
+            &mut db,
+            &project,
+            &embedder,
+            &IndexOptions::default(),
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(report.files_indexed, 2);
+        assert_eq!(report.files_failed, 0);
+
+        let rows = db.vector_rows(project.id, embedder.model_id(), embedder.dim()).unwrap();
+        assert!(rows.iter().all(|row| row.hit.locator.starts_with("p. ")));
+        let blank = rows.iter().find(|row| row.hit.rel_path == "blank.pdf").unwrap();
+        assert_eq!(blank.hit.locator, "p. 2–2");
     }
 
     #[test]

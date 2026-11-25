@@ -17,7 +17,8 @@ Third-party assets and libraries:
 - vscode-icons artwork, Copyright (c) VSCode Icons Team, MIT License.
   See src/lib/icons/LICENSE.
 - intfloat/multilingual-e5-small, MIT License.
-- PDFium, Copyright 2014 The PDFium Authors, BSD 3-Clause License.
+- PDFium, Copyright 2014 The PDFium Authors, BSD 3-Clause License. The
+  encrypted.pdf test fixture comes from PDFium testing/resources, same license.
 - fastembed-rs, Apache License 2.0.
 - Tauri, MIT or Apache-2.0.
 - Svelte, MIT License.

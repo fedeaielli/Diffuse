@@ -1,4 +1,7 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -8,6 +11,22 @@ use crate::model::{Chunk, FileKind, FileStatus, Hit, Project};
 
 pub struct Db {
     conn: Connection,
+    /// Vectors decoded once per project and generation. The key check makes a
+    /// stale entry impossible: every write bumps the generation counter.
+    vector_cache: RefCell<HashMap<i64, VectorCacheEntry>>,
+}
+
+struct VectorCacheEntry {
+    generation: i64,
+    model: String,
+    dim: usize,
+    rows: Arc<Vec<VectorRow>>,
+}
+
+pub struct VectorRow {
+    pub hit: Hit,
+    pub values: Vec<f32>,
+    pub norm: f32,
 }
 
 pub struct FileMeta {
@@ -48,7 +67,10 @@ impl Db {
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;",
         )?;
-        let mut db = Self { conn };
+        let mut db = Self {
+            conn,
+            vector_cache: RefCell::new(HashMap::new()),
+        };
         db.migrate()?;
         Ok(db)
     }
@@ -417,6 +439,72 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// All embeddings of one project for the active model, decoded once per
+    /// generation. Brute-force cosine over this cache is fine for personal
+    /// corpora; a vector DB stays out of scope.
+    pub fn vector_rows(
+        &self,
+        project_id: i64,
+        model: &str,
+        dim: usize,
+    ) -> Result<Arc<Vec<VectorRow>>> {
+        let generation = self.generation(project_id)?;
+        if let Some(entry) = self.vector_cache.borrow().get(&project_id) {
+            if entry.generation == generation && entry.model == model && entry.dim == dim {
+                return Ok(entry.rows.clone());
+            }
+        }
+
+        let mut stmt = self.conn.prepare(
+            "SELECT c.id, c.text, c.locator_kind, c.locator_start, c.locator_end,
+                    f.project_id, f.rel_path, p.name, e.vec, e.norm
+             FROM embeddings e
+             JOIN chunks c ON c.id = e.chunk_id
+             JOIN files f ON f.id = c.file_id
+             JOIN projects p ON p.id = f.project_id
+             WHERE f.project_id = ?1 AND e.model = ?2 AND e.dim = ?3",
+        )?;
+        let rows = stmt.query_map(params![project_id, model, dim as i64], |row| {
+            let kind: String = row.get(2)?;
+            let start: i64 = row.get(3)?;
+            let end: i64 = row.get(4)?;
+            let locator = if kind == "page" {
+                format!("p. {start}–{end}")
+            } else {
+                format!("L{start}–{end}")
+            };
+            let bytes: Vec<u8> = row.get(8)?;
+            let values = bytes
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect();
+            Ok(VectorRow {
+                hit: Hit {
+                    chunk_id: row.get(0)?,
+                    text: row.get(1)?,
+                    locator,
+                    project_id: row.get(5)?,
+                    rel_path: row.get(6)?,
+                    project_name: row.get(7)?,
+                    score: 0.0,
+                },
+                values,
+                norm: row.get(9)?,
+            })
+        })?;
+        let rows = Arc::new(rows.collect::<rusqlite::Result<Vec<_>>>()?);
+        self.vector_cache.borrow_mut().insert(
+            project_id,
+            VectorCacheEntry {
+                generation,
+                model: model.to_string(),
+                dim,
+                rows: rows.clone(),
+            },
+        );
+        Ok(rows)
     }
 }
 

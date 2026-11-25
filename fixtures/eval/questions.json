@@ -119,6 +119,12 @@
       "category": "abstain",
       "question": "chocolate cake recipe",
       "expected": []
+    },
+    {
+      "id": "q21",
+      "category": "pdf",
+      "question": "What does PDFium extract page by page?",
+      "expected": ["docs/report.pdf"]
     }
   ]
 }

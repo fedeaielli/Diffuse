@@ -1,9 +1,20 @@
+use std::collections::{HashMap, HashSet};
+
 use crate::db::Db;
-use crate::error::Result;
+use crate::embed::Embedder;
+use crate::error::{Error, Result};
 use crate::model::Hit;
+use crate::settings::RetrievalMode;
 
 const MAX_TERMS: usize = 32;
 const PREFIX_MIN_CHARS: usize = 5;
+/// Each list feeds RRF with its best 30 entries; a global chat merges one list
+/// pair per project, as the spec requires.
+const PER_LIST: u32 = 30;
+const RRF_K: f32 = 60.0;
+/// Six characters: five conflates "recipe" with "reciprocal", which let a
+/// real off-topic vector hit pass the abstention filter.
+const STEM_CHARS: usize = 6;
 
 /// Natural language becomes OR-joined tokens; a long token gets a prefix so
 /// "deployment" still finds "deploy". The raw question never reaches MATCH.
@@ -37,23 +48,207 @@ pub fn fts_query(question: &str) -> Option<String> {
     Some(terms.join(" OR "))
 }
 
-pub fn search(db: &Db, project_id: Option<i64>, question: &str, limit: u32) -> Result<Vec<Hit>> {
-    match fts_query(question) {
-        Some(query) => db.search_fts(project_id, &query, limit),
-        None => Ok(Vec::new()),
-    }
+pub struct SearchOptions<'a> {
+    pub mode: RetrievalMode,
+    pub top_k: u32,
+    pub min_term_hits: u32,
+    pub embedder: Option<&'a dyn Embedder>,
 }
+
+/// Hybrid retrieval: BM25 lists and cosine lists are filtered by the question's
+/// content terms, then merged with reciprocal rank fusion.
+pub fn search(
+    db: &Db,
+    scope: Option<i64>,
+    question: &str,
+    opts: SearchOptions<'_>,
+) -> Result<Vec<Hit>> {
+    let projects: Vec<i64> = match scope {
+        Some(id) => vec![id],
+        None => db.projects()?.iter().map(|project| project.id).collect(),
+    };
+    if projects.is_empty() || opts.top_k == 0 {
+        return Ok(Vec::new());
+    }
+
+    let terms = content_terms(question);
+    let query_vector = if opts.mode != RetrievalMode::Fts {
+        let embedder = opts
+            .embedder
+            .ok_or_else(|| Error::Message("embedding model is not loaded".into()))?;
+        let vector = embedder.embed_query(question)?;
+        let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if norm == 0.0 {
+            None
+        } else {
+            Some((vector, norm))
+        }
+    } else {
+        None
+    };
+
+    let mut lists: Vec<Vec<Hit>> = Vec::new();
+    if opts.mode != RetrievalMode::Vector {
+        if let Some(query) = fts_query(question) {
+            for project in &projects {
+                let mut hits = db.search_fts(Some(*project), &query, PER_LIST)?;
+                retain_content_terms(&mut hits, &terms, opts.min_term_hits);
+                lists.push(hits);
+            }
+        }
+    }
+    if let Some((query, query_norm)) = &query_vector {
+        let embedder = opts.embedder.expect("checked above");
+        for project in &projects {
+            let rows = db.vector_rows(*project, embedder.model_id(), embedder.dim())?;
+            let mut hits: Vec<Hit> = rows
+                .iter()
+                .filter_map(|row| {
+                    if row.norm == 0.0 {
+                        return None;
+                    }
+                    let dot = row
+                        .values
+                        .iter()
+                        .zip(query)
+                        .map(|(a, b)| a * b)
+                        .sum::<f32>();
+                    let mut hit = row.hit.clone();
+                    hit.score = dot / (query_norm * row.norm);
+                    Some(hit)
+                })
+                .collect();
+            hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+            hits.truncate(PER_LIST as usize);
+            retain_content_terms(&mut hits, &terms, opts.min_term_hits);
+            lists.push(hits);
+        }
+    }
+
+    let mut merged: HashMap<i64, (f32, Hit)> = HashMap::new();
+    for list in lists {
+        for (rank, hit) in list.into_iter().enumerate() {
+            let score = 1.0 / (RRF_K + rank as f32 + 1.0);
+            merged
+                .entry(hit.chunk_id)
+                .and_modify(|(total, _)| *total += score)
+                .or_insert((score, hit));
+        }
+    }
+    let mut hits: Vec<Hit> = merged
+        .into_values()
+        .map(|(score, mut hit)| {
+            hit.score = score;
+            hit
+        })
+        .collect();
+    hits.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| a.chunk_id.cmp(&b.chunk_id))
+    });
+    hits.truncate(opts.top_k as usize);
+    Ok(hits)
+}
+
+/// Stopword-free, accent-folded, five-character stems. A hit that shares no
+/// content term with the question is an abstention, not a weak answer.
+pub fn content_terms(question: &str) -> Vec<String> {
+    let folded = fold(question);
+    let mut terms: Vec<String> = Vec::new();
+    for raw in folded.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+        if raw.chars().count() < 2 || STOPWORDS.contains(&raw) {
+            continue;
+        }
+        let stem: String = raw.chars().take(STEM_CHARS).collect();
+        if !terms.contains(&stem) {
+            terms.push(stem);
+        }
+    }
+    terms
+}
+
+fn retain_content_terms(hits: &mut Vec<Hit>, terms: &[String], min_hits: u32) {
+    if min_hits == 0 {
+        return;
+    }
+    if terms.is_empty() {
+        hits.clear();
+        return;
+    }
+    let wanted: HashSet<&str> = terms.iter().map(String::as_str).collect();
+    hits.retain(|hit| {
+        let text = fold(&hit.text);
+        let mut matched: HashSet<String> = HashSet::new();
+        for word in text.split(|c: char| !c.is_alphanumeric()) {
+            if word.is_empty() {
+                continue;
+            }
+            let stem: String = word.chars().take(STEM_CHARS).collect();
+            if wanted.contains(stem.as_str()) {
+                matched.insert(stem);
+            }
+        }
+        matched.len() as u32 >= min_hits
+    });
+}
+
+fn fold(text: &str) -> String {
+    text.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' => 'e',
+            'ì' | 'í' | 'î' | 'ï' | 'ī' | 'į' => 'i',
+            'ñ' | 'ń' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ß' => 's',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Deliberately short: this list only decides abstention, it does not stem or
+/// rank. `ponytail: LRU-free static stoplists; grow them if an eval question
+/// abstains on a function word.`
+const STOPWORDS: &[&str] = &[
+    // English
+    "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could", "did", "do",
+    "does", "for", "from", "had", "has", "have", "he", "her", "here", "his", "how", "i", "if",
+    "in", "into", "is", "it", "its", "me", "my", "no", "not", "of", "on", "or", "our", "should",
+    "so", "than", "that", "the", "their", "them", "then", "there", "these", "they", "this",
+    "those", "to", "was", "we", "were", "what", "when", "where", "which", "who", "why", "will",
+    "with", "would", "you", "your",
+    // Italian
+    "ad", "al", "alla", "alle", "anche", "che", "chi", "ci", "come", "con", "cosa", "cui", "da",
+    "dal", "dalla", "dei", "del", "della", "delle", "di", "dove", "e", "è", "era", "essere",
+    "gli", "ha", "hai", "hanno", "ho", "i", "il", "in", "la", "le", "lo", "ma", "mi", "ne",
+    "nel", "nella", "noi", "non", "o", "per", "perché", "più", "quale", "quali", "quando",
+    "quanta", "quanto", "quella", "quelle", "quelli", "quello", "questa", "queste", "questi",
+    "questo", "se", "si", "sono", "su", "sul", "sulla", "tra", "tu", "un", "una", "uno", "vi",
+    "voi",
+];
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunk::ChunkOptions;
+    use crate::embed::FakeEmbedder;
+    use crate::index::{index_project, IndexOptions};
+    use std::sync::atomic::AtomicBool;
 
     #[test]
     fn sanitizes_natural_language() {
         assert_eq!(fts_query(""), None);
         assert_eq!(fts_query("   ...   "), None);
         let query = fts_query("How does the deploy check work?").unwrap();
-        assert_eq!(query, "\"how\" OR \"does\" OR \"the\" OR deploy* OR check* OR \"work\"");
+        assert_eq!(
+            query,
+            "\"how\" OR \"does\" OR \"the\" OR deploy* OR check* OR \"work\""
+        );
     }
 
     #[test]
@@ -62,7 +257,10 @@ mod tests {
         assert!(!query.contains('('));
         assert!(!query.contains('/'));
         assert_eq!(query.matches(" OR ").count(), 5);
-        assert_eq!(query, "\"cats\" OR \"or\" OR \"dog\" OR \"near\" OR \"2\" OR \"x\"");
+        assert_eq!(
+            query,
+            "\"cats\" OR \"or\" OR \"dog\" OR \"near\" OR \"2\" OR \"x\""
+        );
     }
 
     #[test]
@@ -70,5 +268,129 @@ mod tests {
         let question = (0..80).map(|i| format!("word{i}")).collect::<Vec<_>>().join(" ");
         let query = fts_query(&question).unwrap();
         assert_eq!(query.matches(" OR ").count(), MAX_TERMS - 1);
+    }
+
+    #[test]
+    fn content_terms_fold_and_stem() {
+        assert_eq!(
+            content_terms("Come funziona la revisione del budget?"),
+            vec!["funzio", "revisi", "budget"]
+        );
+        assert_eq!(content_terms("What is it?"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_shared_stem_prefix_is_not_a_content_hit() {
+        let hit = || {
+            vec![crate::model::Hit {
+                chunk_id: 1,
+                text: "The lists use reciprocal rank fusion.".into(),
+                locator: "L1–1".into(),
+                project_id: 1,
+                rel_path: "arch.md".into(),
+                project_name: "demo".into(),
+                score: 1.0,
+            }]
+        };
+        let mut off_topic = hit();
+        retain_content_terms(&mut off_topic, &content_terms("chocolate cake recipe"), 1);
+        assert!(off_topic.is_empty(), "\"recipe\" must not match \"reciprocal\"");
+
+        let mut on_topic = hit();
+        retain_content_terms(&mut on_topic, &content_terms("rank fusion"), 1);
+        assert_eq!(on_topic.len(), 1);
+    }
+
+    fn seed(dir: &std::path::Path) -> (Db, crate::model::Project) {
+        let root = dir.join("corpus");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            root.join("deploy.md"),
+            "The deploy script waits for the health check before switching traffic.",
+        )
+        .unwrap();
+        std::fs::write(root.join("food.md"), "Basil and tomato make a simple sauce.").unwrap();
+        let mut db = Db::open(&dir.join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &IndexOptions {
+                chunks: ChunkOptions::default(),
+                ..Default::default()
+            },
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        (db, project)
+    }
+
+    #[test]
+    fn hybrid_finds_the_source_and_abstains_on_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, project) = seed(dir.path());
+        let embedder = FakeEmbedder::new();
+
+        let hits = search(
+            &db,
+            Some(project.id),
+            "What does the deploy script wait for?",
+            SearchOptions {
+                mode: RetrievalMode::Hybrid,
+                top_k: 2,
+                min_term_hits: 1,
+                embedder: Some(&embedder),
+            },
+        )
+        .unwrap();
+        assert_eq!(hits[0].rel_path, "deploy.md");
+
+        let none = search(
+            &db,
+            Some(project.id),
+            "chocolate cake recipe",
+            SearchOptions {
+                mode: RetrievalMode::Hybrid,
+                top_k: 2,
+                min_term_hits: 1,
+                embedder: Some(&embedder),
+            },
+        )
+        .unwrap();
+        assert!(none.is_empty());
+    }
+
+    #[test]
+    fn fts_needs_no_model_and_vector_needs_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (db, project) = seed(dir.path());
+        let hits = search(
+            &db,
+            Some(project.id),
+            "deploy health",
+            SearchOptions {
+                mode: RetrievalMode::Fts,
+                top_k: 2,
+                min_term_hits: 1,
+                embedder: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(hits[0].rel_path, "deploy.md");
+
+        let missing = search(
+            &db,
+            Some(project.id),
+            "deploy health",
+            SearchOptions {
+                mode: RetrievalMode::Vector,
+                top_k: 2,
+                min_term_hits: 1,
+                embedder: None,
+            },
+        );
+        assert!(missing.is_err());
     }
 }
