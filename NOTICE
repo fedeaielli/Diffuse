@@ -1,0 +1,26 @@
+Diffuse
+Copyright (C) 2026 Fede
+
+Diffuse is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software
+Foundation, version 3 of the License. See LICENSE.
+
+Diffuse is derived from GitPad (https://github.com/fedeaielli/gitpad),
+Copyright (C) Fede, licensed GPL-3.0-only. The design tokens, controls, shell
+components, font setup and packaging patterns are copied and adapted from
+GitPad at commit 327f105.
+
+Third-party assets and libraries:
+
+- Hanken Grotesk font, Copyright (c) The Hanken Grotesk Project Authors,
+  SIL Open Font License 1.1. See public/fonts/OFL.txt.
+- vscode-icons artwork, Copyright (c) VSCode Icons Team, MIT License.
+  See src/lib/icons/LICENSE.
+- intfloat/multilingual-e5-small, MIT License.
+- PDFium, Copyright 2014 The PDFium Authors, BSD 3-Clause License.
+- fastembed-rs, Apache License 2.0.
+- Tauri, MIT or Apache-2.0.
+- Svelte, MIT License.
+
+Diffuse is not affiliated with GitPad or with any LLM provider. Model files are
+downloaded by the user and remain subject to their own licenses.

@@ -1,17 +1,21 @@
-/target/
+# Rust
+target/
 src-tauri/target/
 src-tauri/gen/
-*.tsbuildinfo
-node_modules
-dist
-*.log
 
-# Local Cairn state
+# Node
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# Local Diffuse state
 *.db
 *.db-wal
 *.db-shm
 models/
 data/
+*.log
 
 # Editors and OS
 .vscode/*
@@ -19,8 +23,12 @@ data/
 .idea/
 .DS_Store
 
-# opencode local state
+# Tooling
 .opencode/
-
-# codegraph index
 .codegraph/
+
+# Packaging
+/pkg/
+/src/diffuse-*/
+diffuse-*.tar.gz
+*.pkg.tar.zst
