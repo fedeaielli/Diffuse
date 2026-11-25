@@ -3,11 +3,13 @@
   import Select from './Select.svelte'
   import type { SelectOption } from './Select.svelte'
   import { ui } from '../stores/ui.svelte'
+  import { app, startIndex, cancelIndex } from '../stores/app.svelte'
   import { tip } from '../utils/tooltip'
 
   let provider = $state('ollama')
   let indexImages = $state(false)
   let watch = $state(true)
+  let expandLinks = $state(true)
   let topK = $state(6)
   let open = $state({ provider: true, generation: true, retrieval: false, index: true })
 
@@ -85,7 +87,7 @@
       </button>
       {#if open.retrieval}
         <label class="field"><span>Chunks</span><input type="range" min="3" max="12" bind:value={topK} /></label>
-        <label class="field"><span>Expand linked notes</span><Check bind:checked={watch} /></label>
+        <label class="field"><span>Expand linked notes</span><Check bind:checked={expandLinks} /></label>
       {/if}
     </section>
 
@@ -94,12 +96,20 @@
         <span class="chevron">{open.index ? '⌄' : '›'}</span> Index
       </button>
       {#if open.index}
-        <div class="field"><span>Status</span><span class="badge">idle</span></div>
-        <div class="field"><span>Chunks</span><span class="value">0</span></div>
+        <div class="field"><span>Status</span><span class="badge">{app.indexing ? 'indexing' : app.stats?.cancelled ? 'cancelled' : 'idle'}</span></div>
+        <div class="field"><span>Chunks</span><span class="value">{app.stats?.chunks ?? 0}</span></div>
+        <div class="field"><span>Files</span><span class="value">{app.stats?.indexed ?? 0} indexed · {app.stats?.no_text ?? 0} no text · {app.stats?.errors ?? 0} errors</span></div>
         <label class="field"><span>Watch for changes</span><Check bind:checked={watch} /></label>
         <label class="field"><span>Index images (vision)</span><Check bind:checked={indexImages} /></label>
         <div class="field"><span>Embeddings</span><span class="value">e5-small</span></div>
-        <div class="field"><span>Rebuild</span><button class="btn">Reindex all</button></div>
+        <div class="field">
+          <span>Rebuild</span>
+          {#if app.indexing}
+            <button class="btn" onclick={() => void cancelIndex()}>Cancel</button>
+          {:else}
+            <button class="btn" disabled={app.projectId === null} onclick={() => void startIndex()}>Index project</button>
+          {/if}
+        </div>
       {/if}
     </section>
   </div>

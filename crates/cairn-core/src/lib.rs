@@ -15,10 +15,10 @@ pub mod parse;
 pub mod retrieve;
 
 pub use chunk::Chunker;
-pub use db::Db;
+pub use db::{Db, FileView, ProjectRow};
 #[cfg(feature = "candle-ref")]
 pub use embed::CandleEmbedder;
 pub use embed::{Embedder, FakeEmbedder, OnnxEmbedder};
-pub use index::{index_project, IndexEvent, IndexStats};
+pub use index::{index_project, index_project_cancellable, IndexEvent, IndexStats};
 pub use model::*;
 pub use retrieve::{retrieve, RetrievalHit, RetrievalMode, RetrievalOptions};

@@ -7,6 +7,7 @@
   import RightPanel from './lib/components/RightPanel.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import { ui, applyTheme } from './lib/stores/ui.svelte'
+  import { initApp } from './lib/stores/app.svelte'
 
   $effect(() => applyTheme(ui.theme))
 
@@ -39,8 +40,7 @@
   }
 
   onMount(() => {
-    window.addEventListener('keydown', onKeydown)
-    return () => window.removeEventListener('keydown', onKeydown)
+    void initApp()
   })
 
   const leftWidth = $derived(

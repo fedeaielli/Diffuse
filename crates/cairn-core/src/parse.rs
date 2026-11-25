@@ -207,6 +207,16 @@ mod tests {
     }
 
     #[test]
+    fn encrypted_pdf_is_an_error_not_a_silent_empty_document() {
+        let result = parse(
+            "docs/encrypted-rc4.pdf",
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/eval/pdf/encrypted-rc4.pdf"),
+        );
+        eprintln!("encrypted pdf result: {result:?}");
+        assert!(result.is_err());
+    }
+
+    #[test]
     fn xml_plain_text_keeps_paragraph_breaks_and_drops_tags() {
         let xml = br#"<?xml version="1.0"?><root><w:p><w:t>Ciao</w:t></w:p><w:p><w:t>mondo</w:t></w:p></root>"#;
         assert_eq!(xml_plain_text(xml).trim(), "Ciao\nmondo");

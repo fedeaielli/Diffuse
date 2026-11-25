@@ -96,6 +96,22 @@ pub struct Db {
     conn: Connection,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ProjectRow {
+    pub id: i64,
+    pub path: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FileView {
+    pub rel_path: String,
+    pub status: String,
+    pub kind: String,
+    pub error: Option<String>,
+    pub chunks: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct FileRow {
     pub id: i64,
@@ -494,6 +510,38 @@ impl Db {
             params![project_id],
             |row| row.get(0),
         )?)
+    }
+
+    pub fn projects(&self) -> Result<Vec<ProjectRow>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, path, name FROM projects ORDER BY added_at DESC")?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProjectRow {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                name: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn files(&self, project_id: i64) -> Result<Vec<FileView>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT f.rel_path, f.status, f.kind, f.error, \
+             (SELECT count(*) FROM chunks c WHERE c.file_id=f.id) \
+             FROM files f WHERE f.project_id=?1 ORDER BY f.rel_path",
+        )?;
+        let rows = stmt.query_map(params![project_id], |row| {
+            Ok(FileView {
+                rel_path: row.get(0)?,
+                status: row.get(1)?,
+                kind: row.get(2)?,
+                error: row.get(3)?,
+                chunks: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
     }
 }
 

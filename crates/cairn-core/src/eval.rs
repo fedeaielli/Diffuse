@@ -29,6 +29,13 @@ pub struct CategoryScore {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct QuestionScore {
+    pub id: String,
+    pub found: usize,
+    pub rank: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct EvalReport {
     pub questions: usize,
     pub recall_at_5: f64,
@@ -37,6 +44,7 @@ pub struct EvalReport {
     pub latency_p95_ms: u128,
     pub max_chunk_tokens: usize,
     pub per_category: Vec<CategoryScore>,
+    pub per_question: Vec<QuestionScore>,
 }
 
 fn matches(hit_path: &str, expected: &[String]) -> bool {
@@ -63,6 +71,7 @@ pub fn run_eval(
     let mut latencies: Vec<u128> = Vec::new();
     let mut groups: std::collections::BTreeMap<String, (usize, usize, f64)> =
         std::collections::BTreeMap::new();
+    let mut per_question = Vec::new();
 
     for q in &set.questions {
         let started = Instant::now();
@@ -87,6 +96,11 @@ pub fn run_eval(
         if let Some(r) = rank {
             reciprocal += 1.0 / r as f64;
         }
+        per_question.push(QuestionScore {
+            id: q.id.clone(),
+            found,
+            rank,
+        });
         let entry = groups.entry(q.category.clone()).or_default();
         entry.0 += 1;
         if found > 0 {
@@ -124,5 +138,6 @@ pub fn run_eval(
                 count,
             })
             .collect(),
+        per_question,
     })
 }
