@@ -1,0 +1,90 @@
+use std::path::{Component, Path, PathBuf};
+
+use crate::error::{Error, Result};
+
+/// Canonicalize a user-picked root and reject the ones that make no sense:
+/// the filesystem root, the home directory itself and system directories.
+pub fn checked_root(path: &Path) -> Result<PathBuf> {
+    let root = path.canonicalize()?;
+    if !root.is_dir() {
+        return Err(Error::NotADirectory(root));
+    }
+    if root.parent().is_none() {
+        return Err(Error::UnsafeRoot(root));
+    }
+    let banned = system_dirs();
+    if banned.iter().any(|dir| root == *dir) {
+        return Err(Error::UnsafeRoot(root));
+    }
+    Ok(root)
+}
+
+fn system_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [
+        "/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/proc", "/sys", "/dev",
+        "/var", "/opt", "/run",
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        dirs.push(PathBuf::from(home));
+    }
+    if let Some(windows) = std::env::var_os("SystemRoot") {
+        dirs.push(PathBuf::from(windows));
+    }
+    dirs
+}
+
+/// Resolve a frontend-supplied relative path inside `root`. Canonicalizes, so
+/// `..`, absolute paths and symlinks out of the root are all refused.
+pub fn resolve_in_root(root: &Path, rel: &str) -> Result<PathBuf> {
+    let rel = Path::new(rel);
+    if rel.is_absolute() || rel.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(Error::PathEscape(rel.display().to_string()));
+    }
+    let joined = root.join(rel);
+    let resolved = joined.canonicalize()?;
+    if !resolved.starts_with(root) {
+        return Err(Error::PathEscape(rel.display().to_string()));
+    }
+    Ok(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_parent_and_absolute() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("ok.txt"), "hi").unwrap();
+        std::fs::write(dir.path().join("outside.txt"), "no").unwrap();
+
+        assert!(resolve_in_root(&root, "ok.txt").is_ok());
+        assert!(resolve_in_root(&root, "../outside.txt").is_err());
+        assert!(resolve_in_root(&root, "/etc/passwd").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_symlink_out_of_root() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(dir.path().join("secret.txt"), "no").unwrap();
+        symlink(dir.path().join("secret.txt"), root.join("link.txt")).unwrap();
+        assert!(resolve_in_root(&root.canonicalize().unwrap(), "link.txt").is_err());
+    }
+
+    #[test]
+    fn rejects_home_as_root() {
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+        if let Some(home) = home {
+            let home = PathBuf::from(home).canonicalize().unwrap();
+            assert!(checked_root(&home).is_err());
+        }
+    }
+}

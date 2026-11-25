@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["src-tauri"]
+members = ["crates/diffuse-core", "crates/diffuse-cli", "src-tauri"]
 
 [workspace.package]
 edition = "2024"

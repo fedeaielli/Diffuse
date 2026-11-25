@@ -1,0 +1,124 @@
+{
+  "questions": [
+    {
+      "id": "q01",
+      "category": "onboarding",
+      "question": "Dove si ritira il badge il primo giorno?",
+      "expected": ["notes/onboarding.md"]
+    },
+    {
+      "id": "q02",
+      "category": "onboarding",
+      "question": "Chi è il buddy del nuovo assunto?",
+      "expected": ["notes/onboarding.md"]
+    },
+    {
+      "id": "q03",
+      "category": "release",
+      "question": "What checksum do we publish with a release?",
+      "expected": ["notes/release.md"]
+    },
+    {
+      "id": "q04",
+      "category": "release",
+      "question": "Come si fa il rollback di una release?",
+      "expected": ["notes/release.md"]
+    },
+    {
+      "id": "q05",
+      "category": "architecture",
+      "question": "Which database holds the index?",
+      "expected": ["docs/architecture.md"]
+    },
+    {
+      "id": "q06",
+      "category": "architecture",
+      "question": "How are text search and vector results merged?",
+      "expected": ["docs/architecture.md"]
+    },
+    {
+      "id": "q07",
+      "category": "api",
+      "question": "Which endpoint lists the available models?",
+      "expected": ["docs/api.md"]
+    },
+    {
+      "id": "q08",
+      "category": "api",
+      "question": "What happens when the stream is idle for 60 seconds?",
+      "expected": ["docs/api.md"]
+    },
+    {
+      "id": "q09",
+      "category": "code",
+      "question": "Which function sanitizes the FTS query?",
+      "expected": ["src/retrieval.rs"]
+    },
+    {
+      "id": "q10",
+      "category": "code",
+      "question": "How many terms does the FTS query keep at most?",
+      "expected": ["src/retrieval.rs"]
+    },
+    {
+      "id": "q11",
+      "category": "config",
+      "question": "Quanti token di overlap usa il chunker?",
+      "expected": ["src/settings.py"]
+    },
+    {
+      "id": "q12",
+      "category": "config",
+      "question": "What is the default debounce for the watcher?",
+      "expected": ["src/settings.py"]
+    },
+    {
+      "id": "q13",
+      "category": "meeting",
+      "question": "Quando scade la revisione del budget?",
+      "expected": ["notes/riunione.md"]
+    },
+    {
+      "id": "q14",
+      "category": "meeting",
+      "question": "Chi possiede il task del budget?",
+      "expected": ["notes/riunione.md"]
+    },
+    {
+      "id": "q15",
+      "category": "faq",
+      "question": "Where is the API key stored?",
+      "expected": ["docs/faq.md"]
+    },
+    {
+      "id": "q16",
+      "category": "faq",
+      "question": "Does Diffuse work without an internet connection?",
+      "expected": ["docs/faq.md"]
+    },
+    {
+      "id": "q17",
+      "category": "travel",
+      "question": "What time does the train leave?",
+      "expected": ["notes/travel.md"]
+    },
+    {
+      "id": "q18",
+      "category": "travel",
+      "question": "Quanto costa l'hotel a Bologna?",
+      "expected": ["notes/travel.md"]
+    },
+    {
+      "id": "q19",
+      "category": "abstain",
+      "question": "sourdough fermentation temperature",
+      "expected": []
+    },
+    {
+      "id": "q20",
+      "category": "abstain",
+      "question": "chocolate cake recipe",
+      "expected": []
+    }
+  ]
+}

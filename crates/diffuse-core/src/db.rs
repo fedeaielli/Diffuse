@@ -1,0 +1,558 @@
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::error::Result;
+use crate::model::{Chunk, FileKind, FileStatus, Hit, Project};
+
+pub struct Db {
+    conn: Connection,
+}
+
+pub struct FileMeta {
+    pub hash: String,
+    pub size: u64,
+    pub mtime: i64,
+}
+
+pub struct Ingest<'a> {
+    pub rel_path: &'a str,
+    pub hash: &'a str,
+    pub size: u64,
+    pub mtime: i64,
+    pub kind: FileKind,
+    pub status: FileStatus,
+    pub error: Option<&'a str>,
+    pub chunks: &'a [Chunk],
+    pub vectors: Vec<Vec<f32>>,
+    pub model: &'a str,
+    pub dim: usize,
+}
+
+pub fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA busy_timeout = 5000;",
+        )?;
+        let mut db = Self { conn };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let version: i64 = self.conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version >= 1 {
+            return Ok(());
+        }
+        self.conn.execute_batch(
+            "BEGIN;
+             CREATE TABLE projects (
+                 id INTEGER PRIMARY KEY,
+                 path TEXT UNIQUE NOT NULL,
+                 name TEXT NOT NULL,
+                 added_at INTEGER NOT NULL,
+                 last_opened_at INTEGER,
+                 excludes_json TEXT NOT NULL DEFAULT '[]',
+                 status TEXT NOT NULL
+             );
+             CREATE TABLE files (
+                 id INTEGER PRIMARY KEY,
+                 project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                 rel_path TEXT NOT NULL,
+                 hash TEXT NOT NULL,
+                 size INTEGER NOT NULL,
+                 mtime INTEGER NOT NULL,
+                 kind TEXT NOT NULL,
+                 parser TEXT NOT NULL,
+                 status TEXT NOT NULL,
+                 error TEXT,
+                 indexed_at INTEGER,
+                 UNIQUE(project_id, rel_path)
+             );
+             CREATE INDEX files_project ON files(project_id);
+             CREATE TABLE chunks (
+                 id INTEGER PRIMARY KEY,
+                 file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                 ordinal INTEGER NOT NULL,
+                 text TEXT NOT NULL,
+                 tokens INTEGER NOT NULL,
+                 start_line INTEGER,
+                 end_line INTEGER,
+                 page_start INTEGER,
+                 page_end INTEGER,
+                 locator_kind TEXT NOT NULL,
+                 locator_start INTEGER NOT NULL,
+                 locator_end INTEGER NOT NULL
+             );
+             CREATE INDEX chunks_file ON chunks(file_id);
+             CREATE VIRTUAL TABLE chunks_fts USING fts5(
+                 text,
+                 content='chunks',
+                 content_rowid='id',
+                 tokenize='unicode61 remove_diacritics 2 tokenchars ''_'''
+             );
+             CREATE TRIGGER chunks_ai AFTER INSERT ON chunks BEGIN
+                 INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+             END;
+             CREATE TRIGGER chunks_ad AFTER DELETE ON chunks BEGIN
+                 INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
+             END;
+             CREATE TRIGGER chunks_au AFTER UPDATE ON chunks BEGIN
+                 INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES ('delete', old.id, old.text);
+                 INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+             END;
+             CREATE TABLE embeddings (
+                 chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+                 model TEXT NOT NULL,
+                 dim INTEGER NOT NULL,
+                 norm REAL NOT NULL,
+                 vec BLOB NOT NULL
+             );
+             CREATE INDEX embeddings_model ON embeddings(model);
+             CREATE TABLE chats (
+                 id INTEGER PRIMARY KEY,
+                 project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+                 title TEXT NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 updated_at INTEGER NOT NULL,
+                 settings_json TEXT
+             );
+             CREATE INDEX chats_project ON chats(project_id);
+             CREATE TABLE messages (
+                 id INTEGER PRIMARY KEY,
+                 chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+                 role TEXT NOT NULL,
+                 content TEXT NOT NULL,
+                 reasoning TEXT,
+                 created_at INTEGER NOT NULL,
+                 model TEXT,
+                 tokens_in INTEGER,
+                 tokens_out INTEGER,
+                 citations_json TEXT,
+                 error TEXT
+             );
+             CREATE INDEX messages_chat ON messages(chat_id);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             PRAGMA user_version = 1;
+             COMMIT;",
+        )?;
+        Ok(())
+    }
+
+    pub fn add_project(&mut self, path: &Path, name: &str) -> Result<Project> {
+        let path = path.to_string_lossy().to_string();
+        let added = now();
+        self.conn.execute(
+            "INSERT INTO projects(path, name, added_at, status) VALUES (?1, ?2, ?3, 'idle')
+             ON CONFLICT(path) DO UPDATE SET name = excluded.name",
+            params![path, name, added],
+        )?;
+        let project = self.project_by_path(&path)?.expect("inserted project");
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, '0') ON CONFLICT(key) DO NOTHING",
+            params![format!("generation:{}", project.id)],
+        )?;
+        Ok(project)
+    }
+
+    pub fn project_by_path(&self, path: &str) -> Result<Option<Project>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, path, name, added_at, last_opened_at, status FROM projects WHERE path = ?1",
+                params![path],
+                row_to_project,
+            )
+            .optional()?)
+    }
+
+    pub fn project(&self, id: i64) -> Result<Option<Project>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, path, name, added_at, last_opened_at, status FROM projects WHERE id = ?1",
+                params![id],
+                row_to_project,
+            )
+            .optional()?)
+    }
+
+    pub fn projects(&self) -> Result<Vec<Project>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, path, name, added_at, last_opened_at, status FROM projects ORDER BY name",
+        )?;
+        let rows = stmt.query_map([], row_to_project)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn remove_project(&mut self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn set_project_status(&mut self, id: i64, status: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET status = ?2 WHERE id = ?1",
+            params![id, status],
+        )?;
+        Ok(())
+    }
+
+    pub fn touch_project(&mut self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET last_opened_at = ?2 WHERE id = ?1",
+            params![id, now()],
+        )?;
+        Ok(())
+    }
+
+    /// Cheap skip test: same hash, size and mtime means the file is unchanged.
+    pub fn file_meta(&self, project_id: i64, rel_path: &str) -> Result<Option<FileMeta>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT hash, size, mtime FROM files WHERE project_id = ?1 AND rel_path = ?2",
+                params![project_id, rel_path],
+                |row| {
+                    Ok(FileMeta {
+                        hash: row.get(0)?,
+                        size: row.get(1)?,
+                        mtime: row.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// One file, one transaction: chunks, embeddings and the generation bump
+    /// either all land or none do.
+    pub fn ingest_file(&mut self, project_id: i64, doc: Ingest<'_>) -> Result<i64> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO files(project_id, rel_path, hash, size, mtime, kind, parser, status,
+                               error, indexed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'builtin', ?7, ?8, ?9)
+             ON CONFLICT(project_id, rel_path) DO UPDATE SET
+                 hash = excluded.hash, size = excluded.size, mtime = excluded.mtime,
+                 kind = excluded.kind, status = excluded.status, error = excluded.error,
+                 indexed_at = excluded.indexed_at",
+            params![
+                project_id,
+                doc.rel_path,
+                doc.hash,
+                doc.size,
+                doc.mtime,
+                doc.kind.as_str(),
+                doc.status.as_str(),
+                doc.error,
+                now()
+            ],
+        )?;
+        let file_id: i64 = tx.query_row(
+            "SELECT id FROM files WHERE project_id = ?1 AND rel_path = ?2",
+            params![project_id, doc.rel_path],
+            |row| row.get(0),
+        )?;
+        tx.execute("DELETE FROM chunks WHERE file_id = ?1", params![file_id])?;
+
+        for (chunk, vector) in doc.chunks.iter().zip(doc.vectors.iter()) {
+            tx.execute(
+                "INSERT INTO chunks(file_id, ordinal, text, tokens, start_line, end_line,
+                                    page_start, page_end, locator_kind, locator_start, locator_end)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    file_id,
+                    chunk.ordinal,
+                    chunk.text,
+                    chunk.tokens,
+                    chunk.start_line,
+                    chunk.end_line,
+                    chunk.page_start,
+                    chunk.page_end,
+                    chunk.locator_kind,
+                    chunk.locator_start,
+                    chunk.locator_end
+                ],
+            )?;
+            let chunk_id = tx.last_insert_rowid();
+            if !vector.is_empty() {
+                let norm = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+                let mut bytes = Vec::with_capacity(vector.len() * 4);
+                for value in vector {
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                tx.execute(
+                    "INSERT INTO embeddings(chunk_id, model, dim, norm, vec) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![chunk_id, doc.model, doc.dim as i64, norm, bytes],
+                )?;
+            }
+        }
+
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, '1')
+             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+            params![format!("generation:{project_id}")],
+        )?;
+        tx.commit()?;
+        Ok(file_id)
+    }
+
+    /// Drops rows for files that no longer exist on disk.
+    pub fn prune_files(&mut self, project_id: i64, keep: &[String]) -> Result<usize> {
+        let existing: Vec<String> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT rel_path FROM files WHERE project_id = ?1")?;
+            let rows = stmt.query_map(params![project_id], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let stale: Vec<String> = existing.into_iter().filter(|p| !keep.contains(p)).collect();
+        if stale.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.conn.transaction()?;
+        for path in &stale {
+            tx.execute(
+                "DELETE FROM files WHERE project_id = ?1 AND rel_path = ?2",
+                params![project_id, path],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, '1')
+             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+            params![format!("generation:{project_id}")],
+        )?;
+        tx.commit()?;
+        Ok(stale.len())
+    }
+
+    pub fn clear_project(&mut self, project_id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM files WHERE project_id = ?1", params![project_id])?;
+        self.conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, '1')
+             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+            params![format!("generation:{project_id}")],
+        )?;
+        Ok(())
+    }
+
+    pub fn generation(&self, project_id: i64) -> Result<i64> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                params![format!("generation:{project_id}")],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    pub fn chunk_count(&self, project_id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM chunks c JOIN files f ON f.id = c.file_id
+             WHERE f.project_id = ?1",
+            params![project_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn embedded_count(&self, project_id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM embeddings e
+             JOIN chunks c ON c.id = e.chunk_id
+             JOIN files f ON f.id = c.file_id
+             WHERE f.project_id = ?1",
+            params![project_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// FTS only. The caller passes an already sanitized MATCH expression.
+    pub fn search_fts(&self, project_id: Option<i64>, query: &str, limit: u32) -> Result<Vec<Hit>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.id, c.text, c.locator_kind, c.locator_start, c.locator_end,
+                    f.project_id, f.rel_path, p.name, bm25(chunks_fts) AS rank
+             FROM chunks_fts
+             JOIN chunks c ON c.id = chunks_fts.rowid
+             JOIN files f ON f.id = c.file_id
+             JOIN projects p ON p.id = f.project_id
+             WHERE chunks_fts MATCH ?1 AND (?2 IS NULL OR f.project_id = ?2)
+             ORDER BY rank
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![query, project_id, limit], |row| {
+            let kind: String = row.get(2)?;
+            let start: i64 = row.get(3)?;
+            let end: i64 = row.get(4)?;
+            let locator = if kind == "page" {
+                format!("p. {start}–{end}")
+            } else {
+                format!("L{start}–{end}")
+            };
+            let rank: f64 = row.get(8)?;
+            Ok(Hit {
+                chunk_id: row.get(0)?,
+                text: row.get(1)?,
+                locator,
+                project_id: row.get(5)?,
+                rel_path: row.get(6)?,
+                project_name: row.get(7)?,
+                score: (-rank) as f32,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+}
+
+fn row_to_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: row.get(0)?,
+        path: row.get(1)?,
+        name: row.get(2)?,
+        added_at: row.get(3)?,
+        last_opened_at: row.get(4)?,
+        status: row.get(5)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chunk(text: &str) -> Chunk {
+        Chunk {
+            ordinal: 0,
+            text: text.into(),
+            tokens: 3,
+            start_line: Some(1),
+            end_line: Some(1),
+            page_start: None,
+            page_end: None,
+            locator_kind: "line",
+            locator_start: 1,
+            locator_end: 1,
+        }
+    }
+
+    #[test]
+    fn ingests_and_searches_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root, "demo").unwrap();
+        let chunks = vec![chunk("the deploy script waits for the health check")];
+        db.ingest_file(
+            project.id,
+            Ingest {
+                rel_path: "runbook.md",
+                hash: "abc",
+                size: 10,
+                mtime: 1,
+                kind: FileKind::Markdown,
+                status: FileStatus::Indexed,
+                error: None,
+                chunks: &chunks,
+                vectors: vec![Vec::new()],
+                model: "fake",
+                dim: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+        let hits = db.search_fts(Some(project.id), "deploy OR health", 5).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].rel_path, "runbook.md");
+        // Re-ingest replaces chunks instead of duplicating them.
+        db.ingest_file(
+            project.id,
+            Ingest {
+                rel_path: "runbook.md",
+                hash: "def",
+                size: 11,
+                mtime: 2,
+                kind: FileKind::Markdown,
+                status: FileStatus::Indexed,
+                error: None,
+                chunks: &chunks,
+                vectors: vec![Vec::new()],
+                model: "fake",
+                dim: 0,
+            },
+        )
+        .unwrap();
+        assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+    }
+
+    #[test]
+    fn prunes_deleted_files_and_bumps_generation() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(dir.path(), "demo").unwrap();
+        let chunks = [chunk("keep me")];
+        db.ingest_file(
+            project.id,
+            Ingest {
+                rel_path: "gone.md",
+                hash: "a",
+                size: 1,
+                mtime: 1,
+                kind: FileKind::Markdown,
+                status: FileStatus::Indexed,
+                error: None,
+                chunks: &chunks,
+                vectors: vec![Vec::new()],
+                model: "fake",
+                dim: 0,
+            },
+        )
+        .unwrap();
+        let before = db.generation(project.id).unwrap();
+        assert_eq!(db.prune_files(project.id, &[]).unwrap(), 1);
+        assert!(db.generation(project.id).unwrap() > before);
+        assert_eq!(db.chunk_count(project.id).unwrap(), 0);
+    }
+
+    #[test]
+    fn deletes_cascade_on_project_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(dir.path(), "demo").unwrap();
+        db.ingest_file(
+            project.id,
+            Ingest {
+                rel_path: "a.md",
+                hash: "a",
+                size: 1,
+                mtime: 1,
+                kind: FileKind::Markdown,
+                status: FileStatus::Indexed,
+                error: None,
+                chunks: &[chunk("hello")],
+                vectors: vec![Vec::new()],
+                model: "fake",
+                dim: 0,
+            },
+        )
+        .unwrap();
+        db.remove_project(project.id).unwrap();
+        assert_eq!(db.chunk_count(project.id).unwrap(), 0);
+        assert!(db.projects().unwrap().is_empty());
+    }
+}

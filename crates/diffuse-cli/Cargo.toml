@@ -1,0 +1,11 @@
+[package]
+name = "diffuse-cli"
+version = "0.1.0"
+description = "Development CLI for Diffuse: index, ask, eval, bench"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+diffuse-core = { path = "../diffuse-core" }
+serde_json = "1"

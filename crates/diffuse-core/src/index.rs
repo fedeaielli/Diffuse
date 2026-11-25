@@ -1,0 +1,266 @@
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::chunk::{chunk_text, ChunkOptions};
+use crate::db::{Db, Ingest};
+use crate::embed::Embedder;
+use crate::error::Result;
+use crate::model::{FileKind, FileStatus, IndexProgress, IndexReport, Project};
+use crate::parse::text::parse_bytes;
+use crate::parse::{self, Parsed};
+use crate::walk::{walk_project, WalkOptions};
+
+#[derive(Debug, Clone)]
+pub struct IndexOptions {
+    pub walk: WalkOptions,
+    pub chunks: ChunkOptions,
+}
+
+impl Default for IndexOptions {
+    fn default() -> Self {
+        Self {
+            walk: WalkOptions {
+                max_text_bytes: 2 * 1024 * 1024,
+                max_pdf_bytes: 100 * 1024 * 1024,
+                excludes: Vec::new(),
+            },
+            chunks: ChunkOptions::default(),
+        }
+    }
+}
+
+/// Indexes one project. A per-file error never stops the run; cancellation
+/// leaves the already committed files intact and skips pruning.
+pub fn index_project(
+    db: &mut Db,
+    project: &Project,
+    embedder: &dyn Embedder,
+    opts: &IndexOptions,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(IndexProgress),
+) -> Result<IndexReport> {
+    let root = Path::new(&project.path).canonicalize()?;
+    db.set_project_status(project.id, "indexing")?;
+
+    let candidates = walk_project(&root, &opts.walk)?;
+    let total = candidates.len();
+    let mut report = IndexReport {
+        files_seen: total,
+        ..Default::default()
+    };
+    let mut keep: Vec<String> = Vec::with_capacity(total);
+
+    for (index, candidate) in candidates.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            report.cancelled = true;
+            break;
+        }
+        progress(IndexProgress {
+            done: index,
+            total,
+            file: candidate.rel.clone(),
+        });
+
+        // Hash only when the cheap signature changed: a rescan of an unchanged
+        // tree must not read every file.
+        if let Some(meta) = db.file_meta(project.id, &candidate.rel)? {
+            if meta.size == candidate.size && meta.mtime == candidate.mtime {
+                report.files_skipped += 1;
+                keep.push(candidate.rel.clone());
+                continue;
+            }
+        }
+
+        let bytes = std::fs::read(&candidate.abs)?;
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let parsed = if candidate.kind == FileKind::Pdf {
+            parse::parse(&candidate.abs, candidate.kind)
+        } else {
+            match parse_bytes(&bytes) {
+                Ok(Some(doc)) => Ok(Parsed::Document(doc)),
+                Ok(None) => Ok(Parsed::NoText),
+                Err(e) => Err(e),
+            }
+        };
+
+        match parsed {
+            Err(e) => {
+                db.ingest_file(
+                    project.id,
+                    Ingest {
+                        rel_path: &candidate.rel,
+                        hash: &hash,
+                        size: candidate.size,
+                        mtime: candidate.mtime,
+                        kind: candidate.kind,
+                        status: FileStatus::Error,
+                        error: Some(&e.to_string()),
+                        chunks: &[],
+                        vectors: Vec::new(),
+                        model: embedder.model_id(),
+                        dim: embedder.dim(),
+                    },
+                )?;
+                report.files_failed += 1;
+                keep.push(candidate.rel.clone());
+            }
+            Ok(Parsed::Unsupported) => {
+                db.ingest_file(
+                    project.id,
+                    Ingest {
+                        rel_path: &candidate.rel,
+                        hash: &hash,
+                        size: candidate.size,
+                        mtime: candidate.mtime,
+                        kind: candidate.kind,
+                        status: FileStatus::Skipped,
+                        error: None,
+                        chunks: &[],
+                        vectors: Vec::new(),
+                        model: embedder.model_id(),
+                        dim: embedder.dim(),
+                    },
+                )?;
+                report.files_skipped += 1;
+                keep.push(candidate.rel.clone());
+            }
+            Ok(Parsed::NoText) => {
+                db.ingest_file(
+                    project.id,
+                    Ingest {
+                        rel_path: &candidate.rel,
+                        hash: &hash,
+                        size: candidate.size,
+                        mtime: candidate.mtime,
+                        kind: candidate.kind,
+                        status: FileStatus::NoText,
+                        error: None,
+                        chunks: &[],
+                        vectors: Vec::new(),
+                        model: embedder.model_id(),
+                        dim: embedder.dim(),
+                    },
+                )?;
+                report.files_skipped += 1;
+                keep.push(candidate.rel.clone());
+            }
+            Ok(Parsed::Document(document)) => {
+                let chunks = chunk_text(&document.text, opts.chunks)?;
+                if chunks.is_empty() {
+                    db.ingest_file(
+                        project.id,
+                        Ingest {
+                            rel_path: &candidate.rel,
+                            hash: &hash,
+                            size: candidate.size,
+                            mtime: candidate.mtime,
+                            kind: candidate.kind,
+                            status: FileStatus::NoText,
+                            error: None,
+                            chunks: &[],
+                            vectors: Vec::new(),
+                            model: embedder.model_id(),
+                            dim: embedder.dim(),
+                        },
+                    )?;
+                    report.files_skipped += 1;
+                    keep.push(candidate.rel.clone());
+                    continue;
+                }
+                let texts: Vec<&str> = chunks.iter().map(|c| c.text.as_str()).collect();
+                let vectors = embedder.embed_passages(&texts)?;
+                report.chunks += chunks.len();
+                report.files_indexed += 1;
+                keep.push(candidate.rel.clone());
+                db.ingest_file(
+                    project.id,
+                    Ingest {
+                        rel_path: &candidate.rel,
+                        hash: &hash,
+                        size: candidate.size,
+                        mtime: candidate.mtime,
+                        kind: candidate.kind,
+                        status: FileStatus::Indexed,
+                        error: None,
+                        chunks: &chunks,
+                        vectors,
+                        model: embedder.model_id(),
+                        dim: embedder.dim(),
+                    },
+                )?;
+            }
+        }
+    }
+
+    if !report.cancelled {
+        report.files_skipped += db.prune_files(project.id, &keep)?;
+    }
+    progress(IndexProgress {
+        done: report.files_seen,
+        total,
+        file: String::new(),
+    });
+    db.set_project_status(project.id, "idle")?;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::embed::FakeEmbedder;
+
+    #[test]
+    fn indexes_skips_and_prunes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# Deploy\n\nThe health check waits.\n").unwrap();
+        std::fs::write(root.join("b.md"), "Grocery list: basil, tomato.\n").unwrap();
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let path = root.canonicalize().unwrap();
+        let project = db.add_project(&path, "demo").unwrap();
+        let embedder = FakeEmbedder::new();
+        let cancel = AtomicBool::new(false);
+        let opts = IndexOptions::default();
+
+        let first = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
+        assert_eq!(first.files_indexed, 2);
+        assert!(first.chunks >= 2);
+        assert!(db.generation(project.id).unwrap() > 0);
+
+        let generation = db.generation(project.id).unwrap();
+        let second = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
+        assert_eq!(second.files_indexed, 0);
+        assert_eq!(second.files_skipped, 2);
+        assert_eq!(db.generation(project.id).unwrap(), generation);
+
+        std::fs::remove_file(root.join("b.md")).unwrap();
+        let third = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
+        assert_eq!(third.files_skipped, 2);
+        assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+    }
+
+    #[test]
+    fn cancel_commits_nothing_new() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.md"), "text").unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        let cancel = AtomicBool::new(true);
+        let report = index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &IndexOptions::default(),
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        assert!(report.cancelled);
+        assert_eq!(report.files_indexed, 0);
+        assert_eq!(db.chunk_count(project.id).unwrap(), 0);
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "e5_tokenizer": {
+    "path": "crates/diffuse-core/assets/e5-tokenizer.json",
+    "source": "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/tokenizer.json",
+    "sha256": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+    "license": "MIT"
+  }
+}
