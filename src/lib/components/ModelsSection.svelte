@@ -156,6 +156,20 @@
       />
     </label>
   </div>
+  <label class="check">
+    <input
+      type="checkbox"
+      bind:checked={provider.allowPrivateHttp}
+      onchange={changed}
+    />
+    <span>Allow plaintext HTTP on your local network</span>
+  </label>
+  {#if provider.allowPrivateHttp}
+    <p class="note">
+      Only private RFC1918 addresses (10.x, 172.16–31.x, 192.168.x). The key and
+      passages stay on your LAN, but they are not encrypted.
+    </p>
+  {/if}
   <div class="row">
     <label class="field wide">
       <span>Model</span>
@@ -249,6 +263,20 @@
     align-items: flex-end;
     gap: var(--sp-2);
     margin-top: var(--sp-1);
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    margin: var(--sp-2) 0 0;
+    color: var(--text);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .check input {
+    width: 14px;
+    height: 14px;
+    accent-color: var(--accent);
   }
   .field {
     display: flex;

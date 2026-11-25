@@ -7,6 +7,7 @@ export interface AppConfig {
     model: string
     temperature: number
     topP: number
+    allowPrivateHttp: boolean
   }
   retrieval: {
     profile: string
@@ -45,6 +46,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     model: 'qwen3:1.7b',
     temperature: 0.2,
     topP: 0.9,
+    allowPrivateHttp: false,
   },
   retrieval: {
     profile: 'standard',

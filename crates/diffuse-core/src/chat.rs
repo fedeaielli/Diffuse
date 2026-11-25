@@ -806,6 +806,68 @@ mod tests {
         assert_eq!(list_models(&config(base)).unwrap(), vec!["a", "b"]);
     }
 
+    /// Real-provider check, never run in CI. Point it at any OpenAI-compatible
+    /// endpoint:
+    /// `DIFFUSE_SSE_URL=... DIFFUSE_SSE_MODEL=... DIFFUSE_SSE_KEY=... \
+    ///  cargo test -p diffuse-core streams_from_a_real -- --ignored --nocapture`
+    fn real_config() -> ChatConfig {
+        ChatConfig {
+            base_url: std::env::var("DIFFUSE_SSE_URL")
+                .expect("set DIFFUSE_SSE_URL to an OpenAI-compatible base URL"),
+            model: std::env::var("DIFFUSE_SSE_MODEL").expect("set DIFFUSE_SSE_MODEL"),
+            api_key: std::env::var("DIFFUSE_SSE_KEY").ok(),
+            temperature: 0.2,
+            top_p: 0.9,
+            max_output: 96,
+        }
+    }
+
+    #[test]
+    #[ignore = "hits a real provider; set DIFFUSE_SSE_URL/MODEL/KEY"]
+    fn streams_from_a_real_provider() {
+        let mut deltas = String::new();
+        let mut reasoning = String::new();
+        let outcome = stream(
+            &real_config(),
+            &[],
+            "Reply with one short sentence that contains the word diffuse.",
+            &[],
+            &AtomicBool::new(false),
+            |event| match event {
+                StreamEvent::Delta(text) => deltas.push_str(&text),
+                StreamEvent::Reasoning(text) => reasoning.push_str(&text),
+                StreamEvent::Usage { .. } => {}
+            },
+        )
+        .unwrap();
+        assert!(!deltas.is_empty() || !reasoning.is_empty());
+        assert!(matches!(
+            outcome.finish_reason.as_deref(),
+            Some("stop") | Some("length")
+        ));
+        assert!(outcome.stopped == false);
+    }
+
+    #[test]
+    #[ignore = "hits a real provider; set DIFFUSE_SSE_URL/MODEL/KEY"]
+    fn stops_a_real_stream_on_cancel() {
+        let cancel = AtomicBool::new(false);
+        let outcome = stream(
+            &real_config(),
+            &[],
+            "Count slowly from one to two hundred.",
+            &[],
+            &cancel,
+            |event| {
+                if matches!(event, StreamEvent::Delta(_) | StreamEvent::Reasoning(_)) {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            },
+        )
+        .unwrap();
+        assert!(outcome.stopped);
+    }
+
     #[test]
     fn streams_deltas_and_citations() {
         let sse = "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hmm\"}}]}\n\n\

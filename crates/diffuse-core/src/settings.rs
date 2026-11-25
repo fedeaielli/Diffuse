@@ -87,6 +87,9 @@ pub struct Provider {
     pub model: String,
     pub temperature: f32,
     pub top_p: f32,
+    /// Opt-in for plaintext `http://` to a private LAN address, for local
+    /// inference servers running on another machine.
+    pub allow_private_http: bool,
 }
 
 impl Default for Provider {
@@ -97,6 +100,7 @@ impl Default for Provider {
             model: String::new(),
             temperature: 0.2,
             top_p: 0.9,
+            allow_private_http: false,
         }
     }
 }

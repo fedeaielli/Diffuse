@@ -31,24 +31,43 @@ fn lock<T>(mutex: &std::sync::Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> 
     mutex.lock().map_err(|_| "internal lock poisoned".to_string())
 }
 
-/// `http` is allowed only for loopback: an API key must never cross the LAN in
-/// clear text because of a typo in Base URL.
-fn validate_base_url(url: &str) -> Result<()> {
+fn host_of(url: &str) -> &str {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
-        .ok_or_else(|| "Base URL must start with http:// or https://".to_string())?;
-    let scheme_http = url.starts_with("http://");
+        .unwrap_or(url);
     let host_port = rest.split('/').next().unwrap_or_default();
-    let host = host_port
+    host_port
         .rsplit_once(':')
         .map(|(host, _)| host)
-        .unwrap_or(host_port);
-    if scheme_http && !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
-        return Err("http is only allowed for a local provider; use https".into());
+        .unwrap_or(host_port)
+}
+
+/// RFC1918 only: a private address is where a local inference server lives,
+/// not a public host that would leak the key to the internet in clear text.
+fn is_private_ipv4(host: &str) -> bool {
+    let Ok(address) = host.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let [a, b, ..] = address.octets();
+    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+}
+
+/// `http` is allowed for loopback, or for a private LAN address once the user
+/// opts in: an API key must never cross the internet in clear text.
+fn validate_base_url(url: &str, allow_private: bool) -> Result<()> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("Base URL must start with http:// or https://".into());
     }
+    let host = host_of(url);
     if host.is_empty() {
         return Err("Base URL has no host".into());
+    }
+    let loopback = matches!(host, "localhost" | "127.0.0.1" | "[::1]");
+    if url.starts_with("http://") && !loopback && !(allow_private && is_private_ipv4(host)) {
+        return Err(
+            "http is only allowed for a local provider; enable the LAN switch or use https".into(),
+        );
     }
     Ok(())
 }
@@ -68,7 +87,7 @@ fn is_loopback(url: &str) -> bool {
 
 fn provider_config(state: &AppState) -> Result<ChatConfig> {
     let config = lock(&state.config)?.clone();
-    validate_base_url(&config.provider.base_url)?;
+    validate_base_url(&config.provider.base_url, config.provider.allow_private_http)?;
     if config.provider.model.trim().is_empty() {
         return Err("Set a model in Settings → Models first".into());
     }
@@ -103,7 +122,7 @@ pub fn config_get(state: State<'_, Arc<AppState>>) -> Result<AppConfig> {
 
 #[tauri::command]
 pub fn config_save(state: State<'_, Arc<AppState>>, config: AppConfig) -> Result<()> {
-    validate_base_url(&config.provider.base_url)?;
+    validate_base_url(&config.provider.base_url, config.provider.allow_private_http)?;
     config.save(&state.config_path).map_err(|e| e.to_string())?;
     let previous = lock(&state.config)?.clone();
     let watcher_changed = previous.indexing.watch != config.indexing.watch
@@ -713,6 +732,20 @@ pub fn app_log(level: String, category: String, message: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_http_requires_the_switch() {
+        assert!(validate_base_url("http://127.0.0.1:11434/v1", false).is_ok());
+        assert!(validate_base_url("http://localhost:8080/v1", false).is_ok());
+        assert!(validate_base_url("https://api.example.com/v1", false).is_ok());
+        assert!(validate_base_url("http://192.168.1.13:8889/v1", false).is_err());
+        assert!(validate_base_url("http://192.168.1.13:8889/v1", true).is_ok());
+        assert!(validate_base_url("http://10.0.0.5:8889/v1", true).is_ok());
+        assert!(validate_base_url("http://172.16.4.2:8889/v1", true).is_ok());
+        assert!(validate_base_url("http://172.32.4.2:8889/v1", true).is_err());
+        assert!(validate_base_url("http://8.8.8.8:8889/v1", true).is_err());
+        assert!(validate_base_url("http://evil.example.com:8889/v1", true).is_err());
+    }
 
     #[test]
     fn only_loopback_may_skip_the_keyring() {
