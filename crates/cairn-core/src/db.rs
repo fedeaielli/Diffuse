@@ -306,6 +306,22 @@ impl Db {
         Ok(())
     }
 
+    /// Reset = forget every file of the project and bump the generation, so the
+    /// vector cache and any in-flight reader drop their rows.
+    pub fn clear_project(&self, project_id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM files WHERE project_id=?1",
+            params![project_id],
+        )?;
+        self.bump_generation(project_id)
+    }
+
+    /// Run after a reset or a large delete; returns the file size afterwards.
+    pub fn vacuum(&self, path: &Path) -> Result<u64> {
+        self.conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;")?;
+        Ok(std::fs::metadata(path).map(|m| m.len()).unwrap_or(0))
+    }
+
     pub fn generation(&self, project_id: i64) -> Result<i64> {
         let value: Option<String> = self
             .conn

@@ -6,10 +6,12 @@
   import ChatView from './lib/components/ChatView.svelte'
   import RightPanel from './lib/components/RightPanel.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
-  import { ui, applyTheme } from './lib/stores/ui.svelte'
-  import { initApp } from './lib/stores/app.svelte'
+  import SettingsModal from './lib/components/SettingsModal.svelte'
+  import { ui, applyTheme, type Theme } from './lib/stores/ui.svelte'
+  import { app, initApp } from './lib/stores/app.svelte'
+  import { settings, loadSettings } from './lib/stores/settings.svelte'
 
-  $effect(() => applyTheme(ui.theme))
+  $effect(() => applyTheme(ui.theme, ui.accent))
 
   // At 720 px the three-column shell leaves no readable chat area: fold the
   // RAG panel away until there is room for it.
@@ -25,9 +27,13 @@
       e.preventDefault()
       ui.rightOpen = !ui.rightOpen
     }
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault()
       ui.paletteOpen = !ui.paletteOpen
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
+      e.preventDefault()
+      app.messages = []
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ',') {
       e.preventDefault()
@@ -41,6 +47,10 @@
 
   onMount(() => {
     void initApp()
+    void loadSettings().then(() => {
+      ui.theme = settings.value.appearance.theme as Theme
+      ui.accent = settings.value.appearance.accent
+    })
   })
 
   const leftWidth = $derived(
@@ -75,6 +85,10 @@
     <StatusBar />
   </div>
 </div>
+
+{#if ui.settingsOpen}
+  <SettingsModal />
+{/if}
 
 {#if ui.paletteOpen}
   <div class="overlay" role="presentation">

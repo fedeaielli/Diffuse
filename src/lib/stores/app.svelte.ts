@@ -17,6 +17,14 @@ export type IndexStats = {
   errors: number
 }
 export type IndexProgress = { kind: string; rel_path: string; status: string }
+export type Budget = {
+  used: number
+  budget: number
+  chunks: number
+  dropped: number
+  context: number
+  max_out: number
+}
 export type ChatDone = {
   text: string
   citations: Citation[]
@@ -44,6 +52,7 @@ export const app = $state({
   error: '',
   warning: '',
   streaming: false,
+  budget: null as Budget | null,
 })
 
 if (!hasTauri) {
@@ -168,6 +177,9 @@ export async function initApp() {
   await listen<string>('chat://status', (event) => {
     const last = app.messages.at(-1)
     if (last?.role === 'assistant') last.status = event.payload
+  })
+  await listen<Budget>('chat://budget', (event) => {
+    app.budget = event.payload
   })
   await listen<ChatDone>('chat://done', (event) => {
     const last = app.messages.at(-1)

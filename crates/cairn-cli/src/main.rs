@@ -262,7 +262,8 @@ fn do_chat(
         ..Default::default()
     };
     let hits = retrieve(&db, &embedder, project_id, question, &options)?;
-    let expected = chat::estimate_prompt_tokens(question, &hits);
+    let tokenizer = Chunker::from_file(tokenizer_file(model_dir)?, MAX_CHUNK_TOKENS)?;
+    let expected = chat::estimate_prompt_tokens(tokenizer.tokenizer(), question, &hits);
     let provider = Provider {
         base_url: base_url.to_string(),
         model: model.to_string(),
@@ -274,6 +275,7 @@ fn do_chat(
         &provider,
         question,
         &hits,
+        &chat::ChatOptions::default(),
         |delta| {
             if first_token_ms.is_none() {
                 first_token_ms = Some(started.elapsed().as_millis());

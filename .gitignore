@@ -21,3 +21,6 @@ data/
 
 # opencode local state
 .opencode/
+
+# codegraph index
+.codegraph/

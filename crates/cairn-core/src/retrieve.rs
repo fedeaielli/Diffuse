@@ -13,10 +13,12 @@ pub enum RetrieveError {
 
 pub type Result<T> = std::result::Result<T, RetrieveError>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum RetrievalMode {
     Fts,
     Vector,
+    #[default]
     Hybrid,
 }
 

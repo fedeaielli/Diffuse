@@ -2,10 +2,12 @@
 //! the app. Fallbacks cover providers that reject `max_tokens` or `system`.
 
 use crate::retrieve::RetrievalHit;
+use crate::settings::PROMPT_RESERVE_TOKENS;
 use reqwest::blocking::Client;
 use serde::Deserialize;
 use std::io::Read;
 use std::time::Duration;
+use tokenizers::Tokenizer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ChatError {
@@ -26,6 +28,48 @@ pub struct Provider {
     pub base_url: String,
     pub model: String,
     pub api_key: Option<String>,
+}
+
+/// Values that come from the user's settings instead of being hardcoded.
+#[derive(Debug, Clone)]
+pub struct ChatOptions {
+    pub temperature: f32,
+    pub max_tokens: u32,
+    pub system: String,
+    /// Total request timeout. The connect timeout stays at 10 s.
+    pub timeout_secs: u64,
+    /// Providers that reject a `system` role get it folded into the first user
+    /// message. Settings can prefer that from the first attempt.
+    pub merge_system: bool,
+}
+
+impl Default for ChatOptions {
+    fn default() -> Self {
+        Self {
+            temperature: 0.2,
+            max_tokens: 512,
+            system: SYSTEM.to_string(),
+            timeout_secs: 600,
+            merge_system: false,
+        }
+    }
+}
+
+/// An empty system prompt in settings means "use the built-in one".
+impl ChatOptions {
+    pub fn system_or_default(system: &str, temperature: f32, max_tokens: u32) -> Self {
+        let system = system.trim();
+        Self {
+            temperature,
+            max_tokens,
+            system: if system.is_empty() {
+                SYSTEM.to_string()
+            } else {
+                system.to_string()
+            },
+            ..Default::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -70,16 +114,25 @@ pub fn build_context(hits: &[RetrievalHit]) -> String {
 }
 
 pub fn ask(provider: &Provider, question: &str, hits: &[RetrievalHit]) -> Result<Answer> {
+    ask_with(provider, question, hits, &ChatOptions::default())
+}
+
+pub fn ask_with(
+    provider: &Provider,
+    question: &str,
+    hits: &[RetrievalHit],
+    options: &ChatOptions,
+) -> Result<Answer> {
     let context = build_context(hits);
     let user = format!("Sources:\n{context}\n\nQuestion: {question}");
     let body = serde_json::json!({
         "model": provider.model,
         "messages": [
-            {"role": "system", "content": SYSTEM},
+            {"role": "system", "content": options.system},
             {"role": "user", "content": user}
         ],
-        "temperature": 0.2,
-        "max_tokens": 512,
+        "temperature": options.temperature,
+        "max_tokens": options.max_tokens,
         "stream": false
     });
     let url = format!(
@@ -87,7 +140,7 @@ pub fn ask(provider: &Provider, question: &str, hits: &[RetrievalHit]) -> Result
         provider.base_url.trim_end_matches('/')
     );
     let client = Client::builder()
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(options.timeout_secs))
         .build()?;
     let mut req = client.post(&url).json(&body);
     if let Some(key) = &provider.api_key {
@@ -186,8 +239,14 @@ struct Usage {
     prompt_tokens: Option<u64>,
 }
 
-fn request_body(provider: &Provider, question: &str, hits: &[RetrievalHit], max_key: &str,
-                fold_system: bool) -> serde_json::Value {
+fn request_body(
+    provider: &Provider,
+    question: &str,
+    hits: &[RetrievalHit],
+    options: &ChatOptions,
+    max_key: &str,
+    fold_system: bool,
+) -> serde_json::Value {
     let context = build_context(hits);
     let user = format!(
         "Sources:\n{context}\n\nQuestion: {question}\n\
@@ -195,20 +254,20 @@ fn request_body(provider: &Provider, question: &str, hits: &[RetrievalHit], max_
          Do not answer with bare file names."
     );
     let user = if fold_system {
-        format!("{SYSTEM}\n\n{user}")
+        format!("{}\n\n{user}", options.system)
     } else {
         user
     };
     let mut messages = Vec::new();
     if !fold_system {
-        messages.push(serde_json::json!({"role": "system", "content": SYSTEM}));
+        messages.push(serde_json::json!({"role": "system", "content": options.system}));
     }
     messages.push(serde_json::json!({"role": "user", "content": user}));
     serde_json::json!({
         "model": provider.model,
         "messages": messages,
-        "temperature": 0.2,
-        max_key: 512,
+        "temperature": options.temperature,
+        max_key: options.max_tokens,
         "stream": true,
         "stream_options": {"include_usage": true}
     })
@@ -280,6 +339,7 @@ pub fn stream(
     provider: &Provider,
     question: &str,
     hits: &[RetrievalHit],
+    options: &ChatOptions,
     mut on_token: impl FnMut(&str),
     mut on_reasoning: impl FnMut(&str),
     cancelled: impl Fn() -> bool,
@@ -287,13 +347,16 @@ pub fn stream(
     let url = format!("{}/chat/completions", provider.base_url.trim_end_matches('/'));
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        .timeout(Duration::from_secs(600))
+        .timeout(Duration::from_secs(options.timeout_secs))
         .build()?;
-    let variants = [
-        request_body(provider, question, hits, "max_tokens", false),
-        request_body(provider, question, hits, "max_completion_tokens", false),
-        request_body(provider, question, hits, "max_tokens", true),
-    ];
+    let order = if options.merge_system {
+        [("max_tokens", true), ("max_completion_tokens", true), ("max_tokens", false)]
+    } else {
+        [("max_tokens", false), ("max_completion_tokens", false), ("max_tokens", true)]
+    };
+    let variants = order
+        .into_iter()
+        .map(|(max_key, fold)| request_body(provider, question, hits, options, max_key, fold));
     let mut response = None;
     let mut last_error = String::new();
     for body in variants {
@@ -409,12 +472,78 @@ pub fn stream(
     })
 }
 
-/// Rough prompt size estimate. Ollama's OpenAI-compatible endpoint cannot set
-/// `num_ctx` per request and truncates from the start of the prompt, so a
-/// reported count far below this estimate means the system message or early
-/// sources were silently dropped.
-pub fn estimate_prompt_tokens(question: &str, hits: &[RetrievalHit]) -> u64 {
-    (build_context(hits).len() / 3 + question.len() / 3 + 64) as u64
+/// Real token count with the same tokenizer used for chunks. No chars/3.5:
+/// the whole point of the meter is to catch a provider that truncates.
+pub fn count_tokens(tok: &Tokenizer, text: &str) -> usize {
+    tok.encode(text, false)
+        .map(|encoding| encoding.get_ids().len())
+        .unwrap_or(0)
+}
+
+pub fn estimate_prompt_tokens(tok: &Tokenizer, question: &str, hits: &[RetrievalHit]) -> u64 {
+    (count_tokens(tok, &build_context(hits)) + count_tokens(tok, question) + PROMPT_RESERVE_TOKENS)
+        as u64
+}
+
+/// Tokens left for question + sources once the output and system prompt are
+/// paid. `allocate` then never exceeds it.
+pub fn source_budget(tok: &Tokenizer, context: u32, max_out: u32, system: &str) -> usize {
+    (context as usize)
+        .saturating_sub(max_out as usize + count_tokens(tok, system) + PROMPT_RESERVE_TOKENS)
+}
+
+/// Keep the best-ranked sources that fit. A chunk that does not fit is skipped,
+/// never truncated: a half-source is worse than no source.
+pub fn allocate(
+    hits: Vec<RetrievalHit>,
+    tok: &Tokenizer,
+    question: &str,
+    budget: usize,
+) -> (Vec<RetrievalHit>, usize) {
+    let mut used = count_tokens(tok, question) + PROMPT_RESERVE_TOKENS;
+    let mut kept = Vec::new();
+    for hit in hits {
+        let n = count_tokens(tok, &hit.chunk.text);
+        if used + n > budget {
+            continue;
+        }
+        used += n;
+        kept.push(hit);
+    }
+    (kept, used)
+}
+
+#[derive(Deserialize)]
+struct ModelList {
+    data: Vec<ModelEntry>,
+}
+
+#[derive(Deserialize)]
+struct ModelEntry {
+    id: String,
+}
+
+/// `GET /v1/models`. Absent endpoint → the UI keeps the manual id field.
+pub fn list_models(provider: &Provider) -> Result<Vec<String>> {
+    let url = format!("{}/models", provider.base_url.trim_end_matches('/'));
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build()?;
+    let mut req = client.get(&url);
+    if let Some(key) = &provider.api_key {
+        req = req.bearer_auth(key);
+    }
+    let response = req.send()?.error_for_status()?;
+    let mut models: Vec<String> = response
+        .json::<ModelList>()?
+        .data
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    models.sort();
+    models.dedup();
+    Ok(models)
 }
 
 #[cfg(test)]
@@ -519,6 +648,7 @@ mod tests {
             &mock_provider(addr),
             "domanda",
             &[],
+            &ChatOptions::default(),
             |delta| tokens.push_str(delta),
             |_| {},
             || false,
@@ -564,6 +694,7 @@ mod tests {
             &mock_provider(addr),
             "domanda",
             &[],
+            &ChatOptions::default(),
             |_| { count.fetch_add(1, std::sync::atomic::Ordering::Relaxed); },
             |_| {},
             || count.load(std::sync::atomic::Ordering::Relaxed) >= 1,
@@ -611,7 +742,7 @@ mod tests {
         .to_string();
         let (provider, server) = sse_server(payload);
         let mut reasoning = String::new();
-        let result = stream(&provider, "q", &[], |_| {}, |s| reasoning.push_str(s), || false).unwrap();
+        let result = stream(&provider, "q", &[], &ChatOptions::default(), |_| {}, |s| reasoning.push_str(s), || false).unwrap();
         server.join().unwrap();
         assert_eq!(result.text, "Risposta [1]");
         assert_eq!(reasoning, "perché segno");
@@ -627,10 +758,98 @@ mod tests {
         )
         .to_string();
         let (provider, server) = sse_server(payload);
-        let result = stream(&provider, "q", &[], |_| {}, |_| {}, || false).unwrap();
+        let result = stream(&provider, "q", &[], &ChatOptions::default(), |_| {}, |_| {}, || false).unwrap();
         server.join().unwrap();
         assert!(result.text.contains("esaurito i token"));
         assert!(result.truncated);
         assert_eq!(result.reasoning, "sto pensando");
+    }
+
+    fn tiny_tokenizer() -> Tokenizer {
+        let mut vocab = ahash::AHashMap::new();
+        vocab.insert("[UNK]".to_string(), 0u32);
+        for (i, word) in "a b c d q".split_whitespace().enumerate() {
+            vocab.insert(word.to_string(), i as u32 + 1);
+        }
+        let model = tokenizers::models::wordlevel::WordLevel::builder()
+            .vocab(vocab)
+            .unk_token("[UNK]".into())
+            .build()
+            .unwrap();
+        let mut tokenizer = Tokenizer::new(model);
+        tokenizer.with_pre_tokenizer(Some(
+            tokenizers::pre_tokenizers::whitespace::Whitespace::default(),
+        ));
+        tokenizer
+    }
+
+    fn hit_with(text: &str) -> RetrievalHit {
+        RetrievalHit {
+            chunk: crate::model::ChunkRow {
+                id: 1,
+                file_id: 1,
+                rel_path: "note.md".into(),
+                ordinal: 0,
+                text: text.into(),
+                page_start: None,
+                page_end: None,
+                locator: "L1".into(),
+            },
+            score: 1.0,
+            vector_score: 0.0,
+            fts_rank: None,
+            fts_score: None,
+            via_graph: false,
+        }
+    }
+
+    #[test]
+    fn allocator_skips_an_oversized_source_instead_of_truncating_it() {
+        let tok = tiny_tokenizer();
+        let hits = vec![hit_with("a b c"), hit_with("a b c"), hit_with("d")];
+        // question (1) + reserve (64) + 3 + 3 would be 71 > 70.
+        let (kept, used) = allocate(hits, &tok, "q", 70);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].chunk.text, "a b c");
+        assert_eq!(kept[1].chunk.text, "d");
+        assert_eq!(used, 69);
+        assert!(used <= 70);
+    }
+
+    #[test]
+    fn source_budget_pays_output_and_system_before_sources() {
+        let tok = tiny_tokenizer();
+        let budget = source_budget(&tok, 2048, 320, "a b");
+        assert_eq!(budget, 2048 - 320 - 2 - PROMPT_RESERVE_TOKENS);
+        assert_eq!(source_budget(&tok, 100, 320, "a b"), 0);
+    }
+
+    #[test]
+    fn models_endpoint_is_parsed_and_sorted() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() { break; }
+                request.push_str(&line);
+            }
+            assert!(request.starts_with("GET /v1/models "));
+            let body = r#"{"data":[{"id":"b"},{"id":"a"},{"id":"a"}]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(), body
+            );
+            socket.write_all(response.as_bytes()).unwrap();
+        });
+        let models = list_models(&mock_provider(addr)).unwrap();
+        server.join().unwrap();
+        assert_eq!(models, vec!["a", "b"]);
     }
 }

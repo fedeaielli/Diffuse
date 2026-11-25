@@ -376,6 +376,15 @@ pub fn tokenizer_file(cache_dir: impl AsRef<Path>) -> Result<PathBuf> {
     Ok(dir.join("tokenizer.json"))
 }
 
+/// Read-only probe: opening the settings panel must not start a download.
+pub fn tokenizer_cached(cache_dir: impl AsRef<Path>) -> Option<PathBuf> {
+    let path = cache_dir
+        .as_ref()
+        .join(EMBEDDING_MODEL.replace('/', "--"))
+        .join("tokenizer.json");
+    path.is_file().then_some(path)
+}
+
 #[cfg(feature = "candle-ref")]
 impl Embedder for CandleEmbedder {
     fn model_id(&self) -> &str {

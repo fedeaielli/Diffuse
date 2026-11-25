@@ -14,6 +14,8 @@ pub enum IndexError {
     Embed(#[from] EmbedError),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    #[error("exclude pattern: {0}")]
+    Pattern(String),
 }
 
 pub type Result<T> = std::result::Result<T, IndexError>;
@@ -52,6 +54,23 @@ struct Pending {
 
 const EMBED_BATCH: usize = 512;
 
+/// Index-time knobs that come from the user's settings.
+#[derive(Debug, Clone)]
+pub struct IndexOptions {
+    pub max_file_size_mb: u64,
+    /// Gitignore-style patterns; a match is skipped, never parsed.
+    pub exclude: Vec<String>,
+}
+
+impl Default for IndexOptions {
+    fn default() -> Self {
+        Self {
+            max_file_size_mb: 50,
+            exclude: Vec::new(),
+        }
+    }
+}
+
 pub fn index_project(
     db: &Db,
     root: &Path,
@@ -73,6 +92,26 @@ pub fn index_project_cancellable(
     progress: impl Fn(IndexEvent),
     cancelled: impl Fn() -> bool,
 ) -> Result<IndexStats> {
+    index_project_with(
+        db,
+        root,
+        chunker,
+        embedder,
+        &IndexOptions::default(),
+        progress,
+        cancelled,
+    )
+}
+
+pub fn index_project_with(
+    db: &Db,
+    root: &Path,
+    chunker: &Chunker,
+    embedder: &dyn Embedder,
+    options: &IndexOptions,
+    progress: impl Fn(IndexEvent),
+    cancelled: impl Fn() -> bool,
+) -> Result<IndexStats> {
     let started = Instant::now();
     let project_id = db.ensure_project(root)?;
     let mut stats = IndexStats::default();
@@ -80,13 +119,28 @@ pub fn index_project_cancellable(
     let mut pending: Vec<Pending> = Vec::new();
     let mut pending_chunks = 0usize;
 
-    let walker = ignore::WalkBuilder::new(root)
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder
         .hidden(true)
         .git_ignore(true)
         .git_global(true)
         .git_exclude(true)
-        .follow_links(false)
-        .build();
+        .follow_links(false);
+    if !options.exclude.is_empty() {
+        let mut overrides = ignore::overrides::OverrideBuilder::new(root);
+        for pattern in &options.exclude {
+            overrides
+                .add(&format!("!{pattern}"))
+                .map_err(|e| IndexError::Pattern(e.to_string()))?;
+        }
+        builder.overrides(
+            overrides
+                .build()
+                .map_err(|e| IndexError::Pattern(e.to_string()))?,
+        );
+    }
+    let walker = builder.build();
+    let max_bytes = options.max_file_size_mb.saturating_mul(1024 * 1024);
 
     for entry in walker {
         if cancelled() {
@@ -109,7 +163,7 @@ pub fn index_project_cancellable(
             Err(_) => continue,
         };
         let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        if size > 50 * 1024 * 1024 {
+        if size > max_bytes {
             stats.skipped += 1;
             continue;
         }

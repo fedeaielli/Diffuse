@@ -40,6 +40,15 @@ impl Chunker {
         }
     }
 
+    /// Settings override the built-in 1/7 overlap. Kept below `max_tokens` so
+    /// the step never becomes zero.
+    pub fn with_overlap(mut self, overlap: usize) -> Self {
+        self.overlap = overlap
+            .max(8)
+            .min(self.max_tokens.saturating_sub(1));
+        self
+    }
+
     pub fn tokenizer(&self) -> &Tokenizer {
         &self.tokenizer
     }

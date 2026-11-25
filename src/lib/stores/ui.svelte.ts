@@ -14,6 +14,8 @@ export const ui = $state({
 })
 
 /** cairn-dark is the :root default; the other two map to GitPad's theme ids. */
-export function applyTheme(theme: Theme) {
+export function applyTheme(theme: Theme, accent = '') {
   document.documentElement.dataset.theme = theme === 'vs' ? 'vs' : theme === 'hc-black' ? 'hc-black' : ''
+  if (accent) document.documentElement.style.setProperty('--accent', accent)
+  else document.documentElement.style.removeProperty('--accent')
 }

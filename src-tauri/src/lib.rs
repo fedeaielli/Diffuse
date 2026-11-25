@@ -1,6 +1,6 @@
 use cairn_core::{
     Chunker, Db, FileView, IndexEvent, IndexStats, OnnxEmbedder, ProjectRow, RetrievalHit,
-    RetrievalOptions, MAX_CHUNK_TOKENS,
+    RetrievalOptions, Settings, MAX_CHUNK_TOKENS,
 };
 use serde::Serialize;
 use std::fs;
@@ -45,6 +45,109 @@ fn model_dir(app: &AppHandle) -> PathBuf {
     std::env::var_os("CAIRN_MODEL_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| app_data(app).unwrap_or_default().join("models"))
+}
+
+fn config_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_config_dir()
+        .unwrap_or_else(|_| app_data(app).unwrap_or_default())
+}
+
+fn load_settings(app: &AppHandle) -> Settings {
+    Settings::load(&Settings::path(&config_dir(app)))
+}
+
+const KEYRING_SERVICE: &str = "cairn";
+const KEYRING_USER: &str = "api-key";
+/// Session-only fallback when the OS keyring is unavailable. Never written to
+/// disk; cleared when the process exits.
+static SESSION_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+fn keyring_entry() -> Option<keyring::Entry> {
+    if keyring::Entry::store_status().is_err() {
+        return None;
+    }
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).ok()
+}
+
+fn session_key() -> Option<String> {
+    SESSION_KEY.lock().ok().and_then(|slot| slot.clone())
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SecretState {
+    set: bool,
+    /// `keyring`, `session`, `env` or `none`; the UI only ever shows this.
+    backend: String,
+}
+
+fn secret_state() -> SecretState {
+    let backend = if keyring_entry()
+        .and_then(|entry| entry.get_password().ok())
+        .is_some_and(|key| !key.is_empty())
+    {
+        "keyring"
+    } else if session_key().is_some_and(|key| !key.is_empty()) {
+        "session"
+    } else if std::env::var("CAIRN_API_KEY").is_ok_and(|key| !key.is_empty()) {
+        "env"
+    } else {
+        "none"
+    };
+    SecretState {
+        set: backend != "none",
+        backend: backend.into(),
+    }
+}
+
+fn api_key() -> Option<String> {
+    keyring_entry()
+        .and_then(|entry| entry.get_password().ok())
+        .or_else(session_key)
+        .or_else(|| std::env::var("CAIRN_API_KEY").ok())
+        .filter(|key| !key.is_empty())
+}
+
+/// Env vars win over the file so the CLI/measurement runs stay reproducible.
+fn provider(app: &AppHandle) -> Option<cairn_core::chat::Provider> {
+    let settings = load_settings(app);
+    let base_url = std::env::var("CAIRN_BASE_URL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or(settings.provider.base_url);
+    let model = std::env::var("CAIRN_MODEL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or(settings.provider.model);
+    if base_url.trim().is_empty() || model.trim().is_empty() {
+        return None;
+    }
+    Some(cairn_core::chat::Provider {
+        base_url,
+        model,
+        api_key: api_key(),
+    })
+}
+
+fn retrieval_options(settings: &Settings) -> RetrievalOptions {
+    RetrievalOptions {
+        mode: settings.retrieval.mode,
+        top_k: settings.effective_top_k(),
+        graph: settings.retrieval.expand_neighbors,
+        min_term_hits: 1,
+        ..Default::default()
+    }
+}
+
+fn chat_options(settings: &Settings) -> cairn_core::chat::ChatOptions {
+    let mut options = cairn_core::chat::ChatOptions::system_or_default(
+        &settings.generation.system_prompt,
+        settings.generation.temperature,
+        settings.effective_max_out(),
+    );
+    options.timeout_secs = settings.advanced.timeout_secs;
+    options.merge_system = settings.advanced.merge_system;
+    options
 }
 
 /// One ORT session shared by ask and index. A clone is handed out so the
@@ -108,6 +211,16 @@ impl EmbedderHolder {
 fn chunker(dir: &Path) -> Result<Chunker, String> {
     let tokenizer = cairn_core::embed::tokenizer_file(dir).map_err(|e| e.to_string())?;
     Chunker::from_file(tokenizer, MAX_CHUNK_TOKENS).map_err(|e| e.to_string())
+}
+
+/// Index-time chunker: size and overlap come from settings, capped by the
+/// model's real ceiling inside `Chunker`.
+fn chunker_for(app: &AppHandle) -> Result<Chunker, String> {
+    let settings = load_settings(app);
+    let tokenizer = cairn_core::embed::tokenizer_file(&model_dir(app)).map_err(|e| e.to_string())?;
+    Chunker::from_file(tokenizer, settings.advanced.chunk_size)
+        .map(|c| c.with_overlap(settings.advanced.chunk_overlap))
+        .map_err(|e| e.to_string())
 }
 
 /// The dialog runs in Rust, so the frontend never supplies an arbitrary path.
@@ -216,7 +329,12 @@ async fn index_project(app: AppHandle, project_id: i64) -> Result<IndexStats, St
         .find(|p| p.id == project_id)
         .map(|p| PathBuf::from(p.path))
         .ok_or_else(|| "project not found".to_string())?;
-    let chunker = chunker(&model_dir(&app))?;
+    let chunker = chunker_for(&app)?;
+    let settings = load_settings(&app);
+    let options = cairn_core::IndexOptions {
+        max_file_size_mb: settings.index.max_file_size_mb,
+        exclude: settings.index.exclude.clone(),
+    };
     let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
     let embedder = holder.get()?;
     holder.active.fetch_add(1, Ordering::Relaxed);
@@ -224,11 +342,12 @@ async fn index_project(app: AppHandle, project_id: i64) -> Result<IndexStats, St
 
     tauri::async_runtime::spawn_blocking(move || {
         let emitter = app.clone();
-        let result = cairn_core::index_project_cancellable(
+        let result = cairn_core::index_project_with(
             &database,
             &root,
             &chunker,
             embedder.as_ref(),
+            &options,
             |event: IndexEvent| {
                 let _ = emitter.emit("index://progress", event);
             },
@@ -289,25 +408,29 @@ async fn ask(app: AppHandle, project_id: i64, question: String) -> Result<AskRes
     tauri::async_runtime::spawn_blocking(move || {
         let database = db(&app)?;
         let embedder = holder.get()?;
-        let options = RetrievalOptions {
-            top_k: 6,
-            min_term_hits: 1,
-            ..Default::default()
-        };
-        let hits = cairn_core::retrieve(&database, embedder.as_ref(), project_id, &question, &options)
-            .map_err(|e| e.to_string())?;
+        let settings = load_settings(&app);
+        let hits = cairn_core::retrieve(
+            &database,
+            embedder.as_ref(),
+            project_id,
+            &question,
+            &retrieval_options(&settings),
+        )
+        .map_err(|e| e.to_string())?;
+        let chunker = chunker(&model_dir(&app))?;
+        let chat = chat_options(&settings);
+        let budget = cairn_core::chat::source_budget(
+            chunker.tokenizer(),
+            settings.effective_context(),
+            settings.effective_max_out(),
+            &chat.system,
+        );
+        let (hits, _) = cairn_core::chat::allocate(hits, chunker.tokenizer(), &question, budget);
         let refs = citations(&hits);
-        let base_url = std::env::var("CAIRN_BASE_URL").ok();
-        let model = std::env::var("CAIRN_MODEL").ok();
         let text = if hits.is_empty() {
             "Non ho trovato nulla nei documenti indicizzati.".to_string()
-        } else if let (Some(base_url), Some(model)) = (base_url, model) {
-            let provider = cairn_core::chat::Provider {
-                base_url,
-                model,
-                api_key: std::env::var("CAIRN_API_KEY").ok(),
-            };
-            cairn_core::chat::ask(&provider, &question, &hits)
+        } else if let Some(provider) = provider(&app) {
+            cairn_core::chat::ask_with(&provider, &question, &hits, &chat)
                 .map_err(|e| e.to_string())?
                 .text
         } else {
@@ -359,21 +482,37 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
         let database = db(&app)?;
         let embedder = holder.get()?;
         let _ = app.emit("chat://status", "retrieving");
+        let settings = load_settings(&app);
         let hits = cairn_core::retrieve(
             &database,
             embedder.as_ref(),
             project_id,
             &question,
-            &RetrievalOptions {
-                top_k: 6,
-                min_term_hits: 1,
-                ..Default::default()
-            },
+            &retrieval_options(&settings),
         )
         .map_err(|e| e.to_string())?;
+        let chunker = chunker(&model_dir(&app))?;
+        let chat = chat_options(&settings);
+        let budget = cairn_core::chat::source_budget(
+            chunker.tokenizer(),
+            settings.effective_context(),
+            settings.effective_max_out(),
+            &chat.system,
+        );
+        let retrieved = hits.len();
+        let (hits, used) = cairn_core::chat::allocate(hits, chunker.tokenizer(), &question, budget);
+        let _ = app.emit(
+            "chat://budget",
+            serde_json::json!({
+                "used": used,
+                "budget": budget,
+                "chunks": hits.len(),
+                "dropped": retrieved - hits.len(),
+                "context": settings.effective_context(),
+                "max_out": settings.effective_max_out(),
+            }),
+        );
         CANCEL_CHAT.store(false, Ordering::Relaxed);
-        let base_url = std::env::var("CAIRN_BASE_URL").ok();
-        let model = std::env::var("CAIRN_MODEL").ok();
         let (text, used_numbers, validated, truncated, prompt_tokens) = if hits.is_empty() {
             (
                 "Non ho trovato nulla nei documenti indicizzati.".to_string(),
@@ -382,18 +521,14 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
                 false,
                 None,
             )
-        } else if let (Some(base_url), Some(model)) = (base_url, model) {
-            let provider = cairn_core::chat::Provider {
-                base_url,
-                model,
-                api_key: std::env::var("CAIRN_API_KEY").ok(),
-            };
+        } else if let Some(provider) = provider(&app) {
             let emitter = app.clone();
             let thinking = app.clone();
             let result = cairn_core::chat::stream(
                 &provider,
                 &question,
                 &hits,
+                &chat,
                 |delta| {
                     let _ = emitter.emit("chat://token", delta);
                 },
@@ -419,7 +554,7 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
             let _ = app.emit("chat://token", text.as_str());
             (text, Vec::new(), false, false, None)
         };
-        let expected = cairn_core::chat::estimate_prompt_tokens(&question, &hits);
+        let expected = cairn_core::chat::estimate_prompt_tokens(chunker.tokenizer(), &question, &hits);
         let warning = prompt_tokens.and_then(|actual| prompt_warning(actual, expected));
         let all = citations(&hits);
         let used: Vec<Citation> = all
@@ -441,6 +576,197 @@ async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Resul
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn settings_get(app: AppHandle) -> Settings {
+    let settings = load_settings(&app);
+    let path = Settings::path(&config_dir(&app));
+    // Create the file on first launch so the autosave target exists and the
+    // user can inspect what the app persisted.
+    if !path.exists() {
+        let _ = settings.save(&path);
+    }
+    settings
+}
+
+#[tauri::command]
+fn settings_set(app: AppHandle, mut settings: Settings) -> Result<Settings, String> {
+    settings.clamp();
+    settings
+        .save(&Settings::path(&config_dir(&app)))
+        .map_err(|e| e.to_string())?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn secret_has() -> SecretState {
+    secret_state()
+}
+
+#[tauri::command]
+fn secret_set(key: Option<String>) -> SecretState {
+    let key = key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty());
+    let mut stored = false;
+    if let Some(entry) = keyring_entry() {
+        stored = match &key {
+            Some(k) => entry.set_password(k).is_ok(),
+            None => entry.delete_credential().is_ok(),
+        };
+    }
+    if stored {
+        // Do not leave an older session copy shadowing the keyring one.
+        if let Ok(mut slot) = SESSION_KEY.lock() {
+            *slot = None;
+        }
+    } else if let Ok(mut slot) = SESSION_KEY.lock() {
+        *slot = key;
+    }
+    secret_state()
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ProviderTest {
+    ok: bool,
+    latency_ms: u64,
+    models: Vec<String>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+async fn provider_test(app: AppHandle) -> Result<ProviderTest, String> {
+    let Some(provider) = provider(&app) else {
+        return Ok(ProviderTest {
+            ok: false,
+            latency_ms: 0,
+            models: Vec::new(),
+            error: Some("set a base URL and a model first".into()),
+        });
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let result = cairn_core::chat::list_models(&provider);
+        let latency_ms = started.elapsed().as_millis() as u64;
+        match result {
+            Ok(models) => ProviderTest {
+                ok: true,
+                latency_ms,
+                models,
+                error: None,
+            },
+            Err(error) => ProviderTest {
+                ok: false,
+                latency_ms,
+                models: Vec::new(),
+                error: Some(error.to_string()),
+            },
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct PromptPreview {
+    system: String,
+    template: String,
+    system_tokens: usize,
+    budget_tokens: usize,
+    context_tokens: u32,
+    max_out: u32,
+    top_k: usize,
+}
+
+/// Read-only view of the prompt shape and its real token budget. The live
+/// meter uses the same numbers after a query; nothing here calls the provider.
+#[tauri::command]
+fn prompt_preview(app: AppHandle) -> Result<PromptPreview, String> {
+    let settings = load_settings(&app);
+    let path = cairn_core::embed::tokenizer_cached(model_dir(&app))
+        .ok_or_else(|| "embedding model not downloaded yet".to_string())?;
+    let chunker = Chunker::from_file(path, settings.advanced.chunk_size).map_err(|e| e.to_string())?;
+    let tok = chunker.tokenizer();
+    let system = chat_options(&settings).system;
+    let context_tokens = settings.effective_context();
+    let max_out = settings.effective_max_out();
+    Ok(PromptPreview {
+        system_tokens: cairn_core::chat::count_tokens(tok, &system),
+        budget_tokens: cairn_core::chat::source_budget(tok, context_tokens, max_out, &system),
+        template: "Sources:\n[1] path (locator)\n<chunk>\n\nQuestion: <domanda>".into(),
+        system,
+        context_tokens,
+        max_out,
+        top_k: settings.effective_top_k(),
+    })
+}
+
+#[tauri::command]
+fn index_reset(app: AppHandle, project_id: i64) -> Result<(), String> {
+    db(&app)?
+        .clear_project(project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct DbInfo {
+    path: String,
+    size_bytes: u64,
+    chunks: i64,
+    generation: i64,
+}
+
+#[tauri::command]
+fn db_info(app: AppHandle, project_id: i64) -> Result<DbInfo, String> {
+    let database = db(&app)?;
+    let path = app_data(&app)?.join("cairn.db");
+    Ok(DbInfo {
+        size_bytes: fs::metadata(&path).map(|m| m.len()).unwrap_or(0),
+        chunks: database.chunk_count(project_id).map_err(|e| e.to_string())?,
+        generation: database.generation(project_id).map_err(|e| e.to_string())?,
+        path: path.to_string_lossy().into_owned(),
+    })
+}
+
+#[tauri::command]
+fn db_vacuum(app: AppHandle) -> Result<u64, String> {
+    let path = app_data(&app)?.join("cairn.db");
+    db(&app)?.vacuum(&path).map_err(|e| e.to_string())
+}
+
+/// Only metadata reaches the log, but a provider error can echo a header. Drop
+/// any line that looks like it carries a credential.
+fn redact_log_line(line: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    let secret = ["api_key", "api-key", "apikey", "authorization", "bearer ", "sk-"];
+    if secret.iter().any(|needle| lower.contains(needle)) {
+        None
+    } else {
+        Some(line.to_string())
+    }
+}
+
+#[tauri::command]
+fn logs_tail(app: AppHandle, limit: usize) -> Result<Vec<String>, String> {
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "log"))
+        .collect();
+    files.sort_by_key(|path| fs::metadata(path).and_then(|m| m.modified()).ok());
+    let Some(path) = files.last() else {
+        return Ok(Vec::new());
+    };
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(limit.clamp(1, 2000));
+    Ok(lines[start..]
+        .iter()
+        .filter_map(|line| redact_log_line(line))
+        .collect())
 }
 
 #[cfg(test)]
@@ -489,6 +815,22 @@ mod tests {
         assert!(should_evict(0, Duration::from_secs(301), idle));
     }
 
+    #[test]
+    fn secret_probe_never_panics_or_stalls() {
+        let started = Instant::now();
+        let state = secret_state();
+        assert!(!state.backend.is_empty());
+        assert!(started.elapsed() < Duration::from_secs(2), "keyring probe too slow");
+    }
+
+    #[test]
+    fn log_lines_with_credentials_are_dropped() {
+        assert!(redact_log_line("GET /v1/models 200 in 12ms").is_some());
+        assert!(redact_log_line("Authorization: Bearer abc").is_none());
+        assert!(redact_log_line("api_key=sk-123").is_none());
+        assert!(redact_log_line("{\"apiKey\":\"x\"}").is_none());
+    }
+
     #[cfg(unix)]
     #[test]
     fn open_path_rejects_symlinks_and_traversal() {
@@ -511,7 +853,17 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_log::Builder::default().build())
+        .plugin(
+            tauri_plugin_log::Builder::default()
+                .level(tauri_plugin_log::log::LevelFilter::Info)
+                // Trace logs from these crates print request bodies and the
+                // characters being tokenized: user text must never reach disk.
+                .level_for("reqwest", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("tokenizers", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("hyper", tauri_plugin_log::log::LevelFilter::Warn)
+                .level_for("zbus", tauri_plugin_log::log::LevelFilter::Warn)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             ping,
             pick_project,
@@ -522,7 +874,17 @@ pub fn run() {
             open_path,
             ask,
             chat_stream,
-            cancel_chat
+            cancel_chat,
+            settings_get,
+            settings_set,
+            secret_has,
+            secret_set,
+            provider_test,
+            prompt_preview,
+            index_reset,
+            db_info,
+            db_vacuum,
+            logs_tail
         ])
         .setup(|app| {
             app.manage(Arc::new(EmbedderHolder::from_app(app.handle())));

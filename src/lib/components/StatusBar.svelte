@@ -1,7 +1,11 @@
 <script lang="ts">
   import { app } from '../stores/app.svelte'
+  import { preview, settings } from '../stores/settings.svelte'
 
   const projectName = $derived(app.projects.find((p) => p.id === app.projectId)?.name ?? 'No project')
+  const used = $derived(app.budget?.used ?? 0)
+  const budget = $derived(app.budget?.budget ?? preview.data?.budget_tokens ?? 0)
+  const model = $derived(settings.value.provider.model || 'no model')
 </script>
 
 <footer class="statusbar">
@@ -14,7 +18,8 @@
   {/if}
   <span>{app.files.length} files · {app.stats?.chunks ?? 0} chunks</span>
   <span>e5-small</span>
-  <span>0/2k</span>
+  <span>{used}/{budget} tok</span>
+  <span class="model">{model}</span>
 </footer>
 
 <style>
@@ -22,4 +27,5 @@
   .path { overflow: hidden; text-overflow: ellipsis; }
   .spacer { flex: 1; }
   .badge { display: inline-flex; align-items: center; min-height: 20px; padding: 0 var(--sp-1); border-radius: var(--r-pill); background: var(--surface-2); color: var(--muted); }
+  .model { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 </style>
