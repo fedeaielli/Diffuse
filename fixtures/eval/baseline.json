@@ -31,9 +31,21 @@
     "vector_only": { "recall_at_5": 0.917, "mrr": 0.725 },
     "hybrid": { "recall_at_5": 1.0, "mrr": 0.792 }
   },
+  "latency_at_24282_chunks": {
+    "p50_ms": 53,
+    "p95_ms": 67,
+    "max_chunk_tokens": 320,
+    "status": "below 300 ms target"
+  },
   "throughput_synthetic_200_files_600_chunks": {
     "chunks_per_s": 15.2,
     "elapsed_ms": 39481
+  },
+  "throughput_synthetic_900_files_24282_chunks": {
+    "chunks_per_s": 12.7,
+    "elapsed_ms": 1905711,
+    "peak_rss_mb": 2201.4,
+    "status": "p95 passes, throughput and RSS below targets"
   },
   "throughput_real_corpus_gitpad": {
     "files_indexed": 139,

@@ -1,4 +1,5 @@
 /target/
+*.tsbuildinfo
 node_modules
 dist
 *.log
