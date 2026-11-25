@@ -6,6 +6,11 @@ license.workspace = true
 authors.workspace = true
 description = "Local RAG core: index, embed, retrieve"
 
+[features]
+default = []
+candle-ref = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers"]
+candle-mkl = ["candle-ref", "candle-core/mkl"]
+
 [dev-dependencies]
 ahash = "0.8"
 
@@ -24,6 +29,6 @@ thiserror = "2"
 tokenizers = "0.21"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
-candle-core = "0.11"
-candle-nn = "0.11"
-candle-transformers = "0.11"
+candle-core = { version = "0.11", optional = true }
+candle-nn = { version = "0.11", optional = true }
+candle-transformers = { version = "0.11", optional = true }

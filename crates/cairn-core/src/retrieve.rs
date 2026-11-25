@@ -1,7 +1,7 @@
 use crate::db::Db;
 use crate::embed::{EmbedError, Embedder};
 use crate::model::ChunkRow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Debug, thiserror::Error)]
 pub enum RetrieveError {
@@ -13,8 +13,16 @@ pub enum RetrieveError {
 
 pub type Result<T> = std::result::Result<T, RetrieveError>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetrievalMode {
+    Fts,
+    Vector,
+    Hybrid,
+}
+
 #[derive(Debug, Clone)]
 pub struct RetrievalOptions {
+    pub mode: RetrievalMode,
     pub top_k: usize,
     /// Previous user turns, most recent last. Concatenated with the current
     /// question so "e il secondo?" still finds the first answer's source.
@@ -27,6 +35,7 @@ pub struct RetrievalOptions {
 impl Default for RetrievalOptions {
     fn default() -> Self {
         Self {
+            mode: RetrievalMode::Hybrid,
             top_k: 6,
             history: Vec::new(),
             graph: true,
@@ -128,41 +137,58 @@ pub fn retrieve(
     };
 
     let mut fused: BTreeMap<i64, f64> = BTreeMap::new();
-    for (id, rank) in &ranks {
-        *fused.entry(*id).or_default() += 1.0 / (60.0 + *rank as f64);
+    if options.mode != RetrievalMode::Fts {
+        for (id, rank) in &ranks {
+            *fused.entry(*id).or_default() += 1.0 / (60.0 + *rank as f64);
+        }
     }
-    for (id, rank) in &fts_ranks {
-        *fused.entry(*id).or_default() += 1.0 / (60.0 + *rank as f64);
+    if options.mode != RetrievalMode::Vector {
+        for (id, rank) in &fts_ranks {
+            *fused.entry(*id).or_default() += 1.0 / (60.0 + *rank as f64);
+        }
     }
+    // Graph expansion happens inside the fusion: a linked chunk inherits a
+    // discounted score from its source, so it can rank above a weak direct hit
+    // instead of being appended after top-k.
+    let mut via_graph: HashSet<i64> = HashSet::new();
+    if options.graph && options.mode == RetrievalMode::Hybrid {
+        let mut preliminary: Vec<(i64, f64)> = fused
+            .iter()
+            .map(|(id, score)| (*id, *score))
+            .collect();
+        preliminary.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let top_ids: Vec<i64> = preliminary.into_iter().take(8).map(|(id, _)| id).collect();
+        let top_rows = db.fetch_chunks(&top_ids)?;
+        let mut file_ids: Vec<i64> = top_rows.iter().map(|c| c.file_id).collect();
+        file_ids.sort_unstable();
+        file_ids.dedup();
+        let mut best_by_file: HashMap<i64, f64> = HashMap::new();
+        for row in &top_rows {
+            let score = fused.get(&row.id).copied().unwrap_or(0.0);
+            let slot = best_by_file.entry(row.file_id).or_insert(0.0);
+            if score > *slot {
+                *slot = score;
+            }
+        }
+        for (neighbor, source) in db.edge_pairs(project_id, &file_ids)? {
+            let base = best_by_file.get(&source).copied().unwrap_or(0.0) * 0.6;
+            if base <= 0.0 {
+                continue;
+            }
+            for id in db.chunk_ids_for_files(&[neighbor])? {
+                if !fused.contains_key(&id) {
+                    fused.insert(id, base);
+                    via_graph.insert(id);
+                }
+            }
+        }
+    }
+
     let mut scored: Vec<(i64, f64)> = fused.into_iter().collect();
     scored.sort_by(|a, b| b.1.total_cmp(&a.1));
     scored.truncate(options.top_k);
-    let mut order: Vec<i64> = scored.into_iter().map(|(id, _)| id).collect();
-
-    let mut via_graph: HashSet<i64> = HashSet::new();
-    if options.graph {
-        let file_ids: Vec<i64> = db
-            .fetch_chunks(&order)?
-            .into_iter()
-            .take(3)
-            .map(|c| c.file_id)
-            .collect();
-        let neighbors = db.linked_file_ids(project_id, &file_ids)?;
-        let neighbor_chunks = db.chunk_ids_for_files(&neighbors)?;
-        let mut best: Vec<(i64, f32)> = neighbor_chunks
-            .iter()
-            .filter_map(|id| score_map.get(id).map(|s| (*id, *s)))
-            .collect();
-        best.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let existing: HashSet<i64> = order.iter().copied().collect();
-        for (id, _) in best.into_iter().take(2) {
-            if existing.contains(&id) {
-                continue;
-            }
-            order.push(id);
-            via_graph.insert(id);
-        }
-    }
+    let score_map_final: BTreeMap<i64, f64> = scored.iter().copied().collect();
+    let order: Vec<i64> = scored.into_iter().map(|(id, _)| id).collect();
 
     let rows = db.fetch_chunks(&order)?;
     let mut hits: Vec<RetrievalHit> = rows
@@ -173,14 +199,11 @@ pub fn retrieve(
                 .iter()
                 .find(|(id, _)| *id == chunk.id)
                 .map(|(_, rank)| 1.0 / (60.0 + *rank as f64)),
-            score: 0.0,
+            score: score_map_final.get(&chunk.id).copied().unwrap_or(0.0),
             via_graph: via_graph.contains(&chunk.id),
             chunk,
         })
         .collect();
-    for hit in &mut hits {
-        hit.score = hit.vector_score as f64 + hit.fts_rank.unwrap_or(0.0);
-    }
     hits.sort_by(|a, b| b.score.total_cmp(&a.score));
     Ok(hits)
 }

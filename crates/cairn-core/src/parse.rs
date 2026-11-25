@@ -77,28 +77,25 @@ fn parse_text(rel_path: &str, abs: &Path, kind: FileKind) -> Result<RawDocument>
     ))
 }
 
-/// pdf-extract can panic on malformed files: keep the process alive and report
-/// a per-file error instead. Page separators are form feeds; when the extractor
-/// does not emit them we fall back to a single page.
-/// shortcut: page-accurate extraction with pdfium is M4/v1.1.
+/// `extract_text_by_pages` gives exact page boundaries without shipping pdfium.
+/// pdf-extract can panic on malformed files, so isolate it per file.
+/// shortcut: text quality on complex layouts is lower than pdfium; upgrade only
+/// if the holdout shows wrong citations on real documents.
 fn parse_pdf(rel_path: &str, abs: &Path) -> Result<RawDocument> {
     let path = abs.to_path_buf();
-    let extracted = std::panic::catch_unwind(move || pdf_extract::extract_text(&path))
-        .map_err(|_| ParseError::PdfPanic)?
-        .map_err(|e| ParseError::Pdf(e.to_string()))?;
-    let pages: Vec<String> = if extracted.contains('\x0C') {
-        extracted
-            .split('\x0C')
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty())
-            .collect()
-    } else {
-        vec![extracted.trim().to_string()]
-    };
+    let pages: Vec<String> = std::panic::catch_unwind(move || {
+        pdf_extract::extract_text_by_pages(&path)
+    })
+    .map_err(|_| ParseError::PdfPanic)?
+    .map_err(|e| ParseError::Pdf(e.to_string()))?
+    .into_iter()
+    .map(|p| p.trim().to_string())
+    .filter(|p| !p.is_empty())
+    .collect();
     let text = pages.join("\n\n");
     let mut doc = RawDocument::new(rel_path.into(), FileKind::Pdf, text);
     doc.pages = pages;
-    doc.parser_version = "pdf-extract:v1";
+    doc.parser_version = "pdf-extract-pages:v1";
     Ok(doc)
 }
 
@@ -179,6 +176,19 @@ mod tests {
         assert_eq!(kind_for(Path::new("a/b.PDF")), FileKind::Pdf);
         assert_eq!(kind_for(Path::new("a/b.rs")), FileKind::Text);
         assert_eq!(kind_for(Path::new("a/b.bin")), FileKind::Other);
+    }
+
+    #[test]
+    fn pdf_fixture_has_two_exact_pages() {
+        let doc = parse(
+            "docs/fatture.pdf",
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/eval/corpus/docs/fatture.pdf"),
+        )
+        .unwrap();
+        assert_eq!(doc.kind, FileKind::Pdf);
+        assert_eq!(doc.pages.len(), 2);
+        assert!(doc.pages[0].contains("pagina uno"));
+        assert!(doc.pages[1].contains("webhook"));
     }
 
     #[test]

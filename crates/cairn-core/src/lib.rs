@@ -16,7 +16,9 @@ pub mod retrieve;
 
 pub use chunk::Chunker;
 pub use db::Db;
-pub use embed::{CandleEmbedder, Embedder, FakeEmbedder};
+#[cfg(feature = "candle-ref")]
+pub use embed::CandleEmbedder;
+pub use embed::{Embedder, FakeEmbedder, OnnxEmbedder};
 pub use index::{index_project, IndexEvent, IndexStats};
 pub use model::*;
-pub use retrieve::{retrieve, RetrievalHit, RetrievalOptions};
+pub use retrieve::{retrieve, RetrievalHit, RetrievalMode, RetrievalOptions};

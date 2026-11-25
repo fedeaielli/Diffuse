@@ -19,6 +19,10 @@
     { "id": "q17", "category": "follow-up", "question": "Parlami della fatturazione elettronica.", "expected": ["note-fatturazione.md"] },
     { "id": "q18", "category": "follow-up", "question": "E il secondo?", "history": ["Quali formati XML esistono per le fatture?"], "expected": ["note-fatturazione.md"] },
     { "id": "q19", "category": "follow-up", "question": "And the second one?", "history": ["How are invoice notifications handled in the manual?"], "expected": ["docs/manuale.docx"] },
-    { "id": "q20", "category": "fts", "question": "fatturazione \"AND\" OR NOT * ( )", "expected": ["note-fatturazione.md", "docs/fatture.pdf"] }
+    { "id": "q20", "category": "fts", "question": "fatturazione \"AND\" OR NOT * ( )", "expected": ["note-fatturazione.md", "docs/fatture.pdf"] },
+    { "id": "q21", "category": "graph", "question": "Quale nota rimanda alla guida al RAG?", "expected": ["note-fatturazione.md"] },
+    { "id": "q22", "category": "graph", "question": "Which note links to the RAG guide?", "expected": ["note-fatturazione.md"] },
+    { "id": "q23", "category": "graph", "question": "La guida al RAG rimanda a quali appunti sulle fatture?", "expected": ["note-fatturazione.md"] },
+    { "id": "q24", "category": "graph", "question": "Da quale nota si arriva alla fatturazione elettronica seguendo un link?", "expected": ["guida-rag.md"] }
   ]
 }

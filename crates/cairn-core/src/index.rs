@@ -245,7 +245,7 @@ fn flush(
 
 fn parser_version(kind: FileKind) -> &'static str {
     match kind {
-        FileKind::Pdf => "pdf-extract:v1",
+        FileKind::Pdf => "pdf-extract-pages:v1",
         FileKind::Docx | FileKind::Odt => "zip-xml:v1",
         FileKind::Epub => "epub:v1",
         FileKind::Html => "html2text:v1",

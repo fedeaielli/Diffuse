@@ -1,7 +1,7 @@
 {
   "date": "2026-11-25",
   "machine": "Arch Linux x86_64, 20 logical cores, rustc 1.100.0",
-  "model": "intfloat/multilingual-e5-small:onnx (fastembed 7.8.0, ONNX Runtime)",
+  "runtime": "intfloat/multilingual-e5-small via fastembed 7.8.0 / ONNX Runtime fp32",
   "chunk_max_tokens": 320,
   "embed_batch_chunks": 512,
   "gate": {
@@ -9,31 +9,56 @@
     "mrr": 0.6,
     "latency_p95_ms": 300,
     "throughput_chunks_per_s": 15.0,
+    "peak_rss_mb": 1500,
     "max_chunk_tokens": 500,
     "panics": 0
   },
-  "measured": {
+  "golden_set_24_questions": {
     "recall_at_5": 1.0,
-    "mrr": 0.8516666666666666,
+    "mrr": 0.792,
+    "graph_mrr": 0.5277777777777778,
     "latency_p50_ms": 31,
     "latency_p95_ms": 48,
-    "throughput_chunks_per_s": 15.2,
-    "indexed_chunks": 600,
-    "index_elapsed_ms": 39481,
-    "max_chunk_tokens": 142,
-    "panics": 0,
-    "peak_rss": "not measured"
+    "note": "saturated: 24 questions on 7 files; not discriminative on its own"
   },
-  "decision": "ONNX is the v1 embedding runtime. Candle CPU reached 2.1 chunks/s on the same 200-file corpus and is kept only as a benchmark reference in cairn-core. Packaging must bundle the ONNX Runtime shared library on Linux and Windows.",
-  "per_category": {
-    "code": { "recall_at_5": 1.0, "mrr": 0.875 },
-    "docx": { "recall_at_5": 1.0, "mrr": 1.0 },
-    "epub": { "recall_at_5": 1.0, "mrr": 1.0 },
-    "follow-up": { "recall_at_5": 1.0, "mrr": 0.611111111111111 },
-    "fts": { "recall_at_5": 1.0, "mrr": 1.0 },
-    "graph": { "recall_at_5": 1.0, "mrr": 0.35 },
-    "lexical": { "recall_at_5": 1.0, "mrr": 1.0 },
-    "pdf": { "recall_at_5": 1.0, "mrr": 1.0 },
-    "semantic": { "recall_at_5": 1.0, "mrr": 1.0 }
-  }
+  "holdout_6_questions": {
+    "recall_at_5": 1.0,
+    "mrr": 0.917,
+    "note": "never used for tuning; retrieval only, no LLM call"
+  },
+  "ablation": {
+    "fts_only": { "recall_at_5": 0.875, "mrr": 0.729 },
+    "vector_only": { "recall_at_5": 0.917, "mrr": 0.725 },
+    "hybrid": { "recall_at_5": 1.0, "mrr": 0.792 }
+  },
+  "throughput_synthetic_200_files_600_chunks": {
+    "chunks_per_s": 15.2,
+    "elapsed_ms": 39481
+  },
+  "throughput_real_corpus_gitpad": {
+    "files_indexed": 139,
+    "chunks": 1213,
+    "chunks_per_s": 9.6,
+    "elapsed_ms": 125858,
+    "wall_s": 132.2,
+    "peak_rss_mb": 2136.1,
+    "status": "below throughput and RSS targets"
+  },
+  "quantization_int8": {
+    "golden_recall_at_5": 0.875,
+    "holdout_recall_at_5": 0.667,
+    "decision": "rejected; v1 stays fp32"
+  },
+  "candle_reference": {
+    "throughput_chunks_per_s": 2.1,
+    "mkl_build": "failed at link time on dgemm_ symbol",
+    "decision": "behind candle-ref feature, not in default build"
+  },
+  "decisions": [
+    "ONNX Runtime fp32 is the v1 embedding runtime; candle is behind a feature.",
+    "ort/load-dynamic with bundled library; no dependency on a system onnxruntime.",
+    "PDF pages via pdf_extract::extract_text_by_pages, no pdfium to package.",
+    "Graph-expanded chunks inherit source score * 0.6 inside RRF fusion.",
+    "Chunk cap lowered to 320 tokens to favour 1-4B models."
+  ]
 }

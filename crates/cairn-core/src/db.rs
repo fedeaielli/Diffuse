@@ -407,6 +407,34 @@ impl Db {
         Ok(rows.collect::<SqlResult<_>>()?)
     }
 
+    /// (neighbour_file_id, source_file_id) for outgoing links and backlinks.
+    /// The caller discounts the source score to rank graph-expanded chunks
+    /// inside the RRF fusion instead of appending them after top-k.
+    pub fn edge_pairs(&self, project_id: i64, src_file_ids: &[i64]) -> Result<Vec<(i64, i64)>> {
+        if src_file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = vec!["?"; src_file_ids.len()].join(",");
+        let sql = format!(
+            "SELECT dst_file_id AS neighbour, src_file_id AS source FROM edges
+             WHERE project_id=? AND src_file_id IN ({placeholders})
+               AND dst_file_id IS NOT NULL AND kind IN ('link','wikilink','image')
+             UNION
+             SELECT src_file_id AS neighbour, dst_file_id AS source FROM edges
+             WHERE project_id=? AND dst_file_id IN ({placeholders})
+               AND src_file_id IS NOT NULL AND kind IN ('link','wikilink','image')"
+        );
+        let mut params: Vec<i64> = vec![project_id];
+        params.extend_from_slice(src_file_ids);
+        params.push(project_id);
+        params.extend_from_slice(src_file_ids);
+        let refs: Vec<&dyn rusqlite::ToSql> =
+            params.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(refs.as_slice(), |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
     pub fn chunk_ids_for_files(&self, file_ids: &[i64]) -> Result<Vec<i64>> {
         if file_ids.is_empty() {
             return Ok(Vec::new());

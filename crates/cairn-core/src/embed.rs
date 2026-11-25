@@ -1,16 +1,26 @@
-use crate::model::{EMBEDDING_DIM, EMBEDDING_MODEL, MAX_SEQUENCE_TOKENS};
+use crate::model::{EMBEDDING_DIM, EMBEDDING_MODEL};
+#[cfg(feature = "candle-ref")]
+use crate::model::MAX_SEQUENCE_TOKENS;
+#[cfg(feature = "candle-ref")]
 use candle_core::{DType, Device, Tensor};
+#[cfg(feature = "candle-ref")]
 use candle_nn::VarBuilder;
+#[cfg(feature = "candle-ref")]
 use candle_transformers::models::bert::{BertModel, Config};
-use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
+use fastembed::{
+    EmbeddingModel, QuantizationMode, TextEmbedding, TextInitOptions, TokenizerFiles,
+    UserDefinedEmbeddingModel,
+};
 use std::fs;
 use std::sync::Mutex;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "candle-ref")]
 use tokenizers::Tokenizer;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EmbedError {
+    #[cfg(feature = "candle-ref")]
     #[error("candle: {0}")]
     Candle(#[from] candle_core::Error),
     #[error("tokenizer: {0}")]
@@ -93,6 +103,7 @@ fn trigram_vector(text: &str, dim: usize) -> Vec<f32> {
 /// ort shared library on both platforms.
 pub struct OnnxEmbedder {
     model: Mutex<TextEmbedding>,
+    model_id: &'static str,
 }
 
 impl OnnxEmbedder {
@@ -102,14 +113,44 @@ impl OnnxEmbedder {
         let model = TextEmbedding::try_new(options)?;
         Ok(Self {
             model: Mutex::new(model),
+            model_id: "intfloat/multilingual-e5-small:onnx",
+        })
+    }
+
+    /// Same weights, ORT dynamic int8 quantisation at load. Used by the M0.5
+    /// quality check; v1 switches here only if recall/MRR hold on the holdout.
+    pub fn load_quantized(cache_dir: impl AsRef<Path>) -> Result<Self> {
+        let root = cache_dir
+            .as_ref()
+            .join("fastembed")
+            .join("models--intfloat--multilingual-e5-small")
+            .join("snapshots");
+        let snapshot = fs::read_dir(root)?
+            .next()
+            .ok_or(EmbedError::NotLoaded)?
+            ?
+            .path();
+        let files = TokenizerFiles {
+            tokenizer_file: fs::read(snapshot.join("tokenizer.json"))?,
+            config_file: fs::read(snapshot.join("config.json"))?,
+            special_tokens_map_file: fs::read(snapshot.join("special_tokens_map.json"))?,
+            tokenizer_config_file: fs::read(snapshot.join("tokenizer_config.json"))?,
+        };
+        let onnx = fs::read(snapshot.join("onnx/model.onnx"))?;
+        let model =
+            UserDefinedEmbeddingModel::new(onnx, files).with_quantization(QuantizationMode::Dynamic);
+        let model = TextEmbedding::try_new_from_user_defined(model, Default::default())?;
+        Ok(Self {
+            model: Mutex::new(model),
+            model_id: "intfloat/multilingual-e5-small:onnx-int8",
         })
     }
 }
 
 impl Embedder for OnnxEmbedder {
     fn model_id(&self) -> &str {
-        // Different id: candle and ONNX vectors must never mix in one index.
-        "intfloat/multilingual-e5-small:onnx"
+        // Different ids: fp32/int8/candle vectors must never mix in one index.
+        self.model_id
     }
     fn dim(&self) -> usize {
         EMBEDDING_DIM
@@ -130,13 +171,15 @@ impl Embedder for OnnxEmbedder {
 
 /// Local multilingual-e5-small through candle. The model is BERT with an
 /// XLM-R tokenizer; candle's `BertModel` is the correct loader here.
-/// Kept only as a benchmark reference after M0.5.
+/// Behind `candle-ref` only: it is a benchmark reference, not v1 runtime.
+#[cfg(feature = "candle-ref")]
 pub struct CandleEmbedder {
     model: BertModel,
     tokenizer: Tokenizer,
     device: Device,
 }
 
+#[cfg(feature = "candle-ref")]
 impl CandleEmbedder {
     pub fn load(cache_dir: impl AsRef<Path>) -> Result<Self> {
         let dir = cache_dir.as_ref().join(EMBEDDING_MODEL.replace('/', "--"));
@@ -162,6 +205,7 @@ impl CandleEmbedder {
     }
 }
 
+#[cfg(feature = "candle-ref")]
 fn ensure_model_files(dir: &Path) -> Result<()> {
     download_files(dir, &["config.json", "tokenizer.json", "model.safetensors"])
 }
@@ -200,6 +244,7 @@ pub fn tokenizer_file(cache_dir: impl AsRef<Path>) -> Result<PathBuf> {
     Ok(dir.join("tokenizer.json"))
 }
 
+#[cfg(feature = "candle-ref")]
 impl Embedder for CandleEmbedder {
     fn model_id(&self) -> &str {
         EMBEDDING_MODEL

@@ -6,6 +6,10 @@ license.workspace = true
 authors.workspace = true
 description = "Risk-first spike CLI for Cairn"
 
+[features]
+candle-ref = ["cairn-core/candle-ref"]
+candle-mkl = ["cairn-core/candle-mkl", "candle-ref"]
+
 [[bin]]
 name = "cairn-cli"
 path = "src/main.rs"

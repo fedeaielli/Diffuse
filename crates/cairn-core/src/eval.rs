@@ -1,6 +1,6 @@
 use crate::db::Db;
 use crate::embed::Embedder;
-use crate::retrieve::{retrieve, RetrievalOptions};
+use crate::retrieve::{retrieve, RetrievalMode, RetrievalOptions};
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 
@@ -50,8 +50,10 @@ pub fn run_eval(
     embedder: &dyn Embedder,
     project_id: i64,
     set: &EvalSet,
+    mode: RetrievalMode,
 ) -> Result<EvalReport, Box<dyn std::error::Error>> {
     let options = RetrievalOptions {
+        mode,
         top_k: 5,
         graph: true,
         ..Default::default()
