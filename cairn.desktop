@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Cairn
-Comment=Local RAG for your files
-Exec=cairn
-Icon=cairn
-Terminal=false
-Categories=Utility;TextEditor;
