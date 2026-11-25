@@ -24,3 +24,4 @@ tauri-plugin-log = "2"
 serde = { version = "1", features = ["derive"] }
 diffuse-core = { path = "../crates/diffuse-core" }
 serde_json = "1"
+notify-debouncer-full = "0.7.0"

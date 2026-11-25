@@ -16,7 +16,7 @@
   import { loadSettings, settings } from './lib/stores/settings.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { chats, loadChats, newChatForScope, selectChat, stopStreaming } from './lib/stores/chats.svelte'
-  import { getActiveProject, loadProjects, startIndex } from './lib/stores/projects.svelte'
+  import { getActiveProject, listenIndexEvents, loadProjects, startIndex } from './lib/stores/projects.svelte'
   import { indexState } from './lib/stores/index.svelte'
   import { applyTheme, applyAccent } from './lib/utils/themes'
   import { resist } from './lib/utils/rubberband'
@@ -148,6 +148,7 @@
       ui.rightPanelOpen = settings.value.ui.rightPanelOpen
       ui.rightPanelWidth = settings.value.ui.rightPanelWidth
       await loadProjects()
+      await listenIndexEvents()
       await loadChats()
       if (chats.activeId === null && chats.items.length) await selectChat(chats.items[0].id)
       try {

@@ -41,3 +41,8 @@ jobs:
       - run: npm run build
       - run: cargo test --workspace
       - run: cargo check --workspace
+      - name: Fake-embedding eval gate
+        run: >
+          cargo run -q -p diffuse-cli -- eval fixtures/eval/corpus
+          --db "${{ runner.temp }}/diffuse-fake.db" --fake
+          --set fixtures/eval/questions.json

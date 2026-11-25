@@ -47,6 +47,7 @@
     openPreview({
       index: source.index,
       chunkId: source.chunkId,
+      projectId: source.projectId,
       project: source.project,
       path: source.path,
       locator: source.locator,

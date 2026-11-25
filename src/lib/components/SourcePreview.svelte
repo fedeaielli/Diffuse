@@ -1,8 +1,19 @@
 <script lang="ts">
+  import { invoke } from '@tauri-apps/api/core'
   import { closePreview, ui } from '../stores/ui.svelte'
+  import { pushToast } from '../stores/toasts.svelte'
   import { focusTrap } from '../utils/focus'
 
   const citation = $derived(ui.preview)
+
+  async function openFile() {
+    if (!citation) return
+    try {
+      await invoke('file_open', { projectId: citation.projectId, relPath: citation.path })
+    } catch (error) {
+      pushToast(String(error), 'error', 'app')
+    }
+  }
 </script>
 
 {#if citation}
@@ -34,6 +45,11 @@
     <h2>{citation.project}</h2>
     <p class="path">{citation.path}:{citation.locator}</p>
     <pre>{citation.text}</pre>
+    {#if citation.projectId}
+      <footer class="actions">
+        <button type="button" class="btn" onclick={() => void openFile()}>Open file</button>
+      </footer>
+    {/if}
   </div>
 {/if}
 
@@ -138,5 +154,22 @@
     fill: none;
     stroke: currentColor;
     stroke-width: 1.6;
+  }
+  .actions {
+    display: flex;
+    gap: var(--sp-2);
+  }
+  .btn {
+    padding: var(--sp-1) var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .btn:hover {
+    border-color: var(--accent);
   }
 </style>

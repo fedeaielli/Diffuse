@@ -316,6 +316,7 @@ fn http_error(status: u16, body: &str) -> Error {
 pub struct Source {
     pub index: usize,
     pub chunk_id: i64,
+    pub project_id: i64,
     pub project: String,
     pub path: String,
     pub locator: String,
@@ -327,6 +328,7 @@ impl Source {
         Self {
             index,
             chunk_id: hit.chunk_id,
+            project_id: hit.project_id,
             project: hit.project_name.clone(),
             path: hit.rel_path.clone(),
             locator: hit.locator.clone(),
@@ -412,6 +414,7 @@ pub fn fit_sources(
 pub struct Citation {
     pub index: usize,
     pub chunk_id: i64,
+    pub project_id: i64,
     pub project: String,
     pub path: String,
     pub locator: String,
@@ -458,6 +461,7 @@ pub fn validate_citations(answer: &str, sources: &[Source]) -> (String, Vec<Cita
             .map(|source| Citation {
                 index: source.index,
                 chunk_id: source.chunk_id,
+                project_id: source.project_id,
                 project: source.project.clone(),
                 path: source.path.clone(),
                 locator: source.locator.clone(),
@@ -483,6 +487,7 @@ fn infer_citations(answer: &str, sources: &[Source]) -> Vec<Citation> {
         found.push(Citation {
             index: source.index,
             chunk_id: source.chunk_id,
+            project_id: source.project_id,
             project: source.project.clone(),
             path: source.path.clone(),
             locator: source.locator.clone(),

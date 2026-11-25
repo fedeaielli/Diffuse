@@ -14,6 +14,7 @@ export interface Chat {
 export interface Citation {
   index: number
   chunkId: number
+  projectId: number
   project: string
   path: string
   locator: string
@@ -24,6 +25,7 @@ export interface Citation {
 export interface Source {
   index: number
   chunkId: number
+  projectId: number
   project: string
   path: string
   locator: string
@@ -91,6 +93,7 @@ export function citationsOf(message: ChatMessage): Citation[] {
     return parsed.map((citation) => ({
       ...citation,
       chunkId: citation.chunkId ?? citation.chunk_id ?? 0,
+      projectId: citation.projectId ?? 0,
     }))
   } catch {
     return []

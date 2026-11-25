@@ -50,7 +50,7 @@
   <button
     type="button"
     class="item"
-    use:tip={watcher ? 'Watcher on' : 'Watcher off'}
+    use:tip={watcher ? 'Watcher on' : 'Watcher off: changes need a reindex'}
     onclick={() => openSettings('indexing')}
   >
     <span class="dot" class:off={!watcher}></span>

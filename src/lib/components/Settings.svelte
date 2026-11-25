@@ -5,6 +5,7 @@
   import ModelsSection from './ModelsSection.svelte'
   import IndexingSection from './IndexingSection.svelte'
   import AccountSection from './AccountSection.svelte'
+  import LogsSection from './LogsSection.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { openExternal } from '../utils/open'
 
@@ -126,11 +127,7 @@
       {:else if ui.settingsTab === 'indexing'}
         <IndexingSection />
       {:else if ui.settingsTab === 'logs'}
-        <p class="note">
-          Logs are written to the app log folder and include indexing and provider
-          errors, never file contents or keys. The in-app viewer with filters and
-          history arrives with M5.
-        </p>
+        <LogsSection />
       {:else if ui.settingsTab === 'account'}
         <AccountSection />
       {:else}

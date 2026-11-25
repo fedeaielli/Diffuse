@@ -14,10 +14,11 @@ use diffuse_core::paths::{checked_root, models_dir, resolve_in_root};
 use diffuse_core::walk::WalkOptions;
 use diffuse_core::settings::AppConfig;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::state::AppState;
+use crate::watcher;
 
 const KEY_NAME: &str = "provider-key";
 /// A preview is read-only text: past this size the rest is not sent to the
@@ -52,13 +53,39 @@ fn validate_base_url(url: &str) -> Result<()> {
     Ok(())
 }
 
+fn is_loopback(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .unwrap_or(url);
+    let host_port = rest.split('/').next().unwrap_or_default();
+    let host = host_port
+        .rsplit_once(':')
+        .map(|(host, _)| host)
+        .unwrap_or(host_port);
+    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+}
+
 fn provider_config(state: &AppState) -> Result<ChatConfig> {
     let config = lock(&state.config)?.clone();
     validate_base_url(&config.provider.base_url)?;
     if config.provider.model.trim().is_empty() {
         return Err("Set a model in Settings → Models first".into());
     }
-    let api_key = keyring::get_secret(KEY_NAME).map_err(|e| e.to_string())?;
+    let api_key = match keyring::get_secret(KEY_NAME) {
+        Ok(secret) => secret,
+        // A loopback endpoint needs no key, so a missing keyring must not
+        // block it; a cloud endpoint without one would only 401 later.
+        Err(error) if is_loopback(&config.provider.base_url) => {
+            tauri_plugin_log::log::warn!(target: "app", "keyring unavailable: {error}");
+            None
+        }
+        Err(error) => {
+            return Err(format!(
+                "The OS keyring is unavailable ({error}). A cloud provider needs a stored key."
+            ))
+        }
+    };
     Ok(ChatConfig {
         base_url: config.provider.base_url,
         model: config.provider.model,
@@ -78,7 +105,15 @@ pub fn config_get(state: State<'_, Arc<AppState>>) -> Result<AppConfig> {
 pub fn config_save(state: State<'_, Arc<AppState>>, config: AppConfig) -> Result<()> {
     validate_base_url(&config.provider.base_url)?;
     config.save(&state.config_path).map_err(|e| e.to_string())?;
+    let previous = lock(&state.config)?.clone();
+    let watcher_changed = previous.indexing.watch != config.indexing.watch
+        || previous.indexing.debounce_ms != config.indexing.debounce_ms;
     *lock(&state.config)? = config;
+    // Rebuilding every watcher on each settings keystroke would drop events;
+    // only the two fields that define them matter here.
+    if watcher_changed {
+        watcher::apply(state.inner());
+    }
     Ok(())
 }
 
@@ -109,18 +144,8 @@ pub struct ProviderModels {
 
 #[tauri::command]
 pub fn provider_models(state: State<'_, Arc<AppState>>) -> Result<ProviderModels> {
-    let config = lock(&state.config)?.clone();
-    validate_base_url(&config.provider.base_url)?;
     let started = Instant::now();
-    let models = chat::list_models(&ChatConfig {
-        base_url: config.provider.base_url,
-        model: config.provider.model,
-        api_key: keyring::get_secret(KEY_NAME).map_err(|e| e.to_string())?,
-        temperature: config.provider.temperature,
-        top_p: config.provider.top_p,
-        max_output: config.retrieval.budget().max_output,
-    })
-    .map_err(|e| e.to_string())?;
+    let models = chat::list_models(&provider_config(&state)?).map_err(|e| e.to_string())?;
     Ok(ProviderModels {
         models,
         ms: started.elapsed().as_millis(),
@@ -369,13 +394,16 @@ pub fn project_add(state: State<'_, Arc<AppState>>, path: String) -> Result<Proj
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
         .unwrap_or_else(|| root.display().to_string());
-    lock(&state.db)?
+    let project = lock(&state.db)?
         .add_project(&root, &name)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    watcher::add(state.inner(), &project);
+    Ok(project)
 }
 
 #[tauri::command]
 pub fn project_remove(state: State<'_, Arc<AppState>>, project_id: i64) -> Result<()> {
+    watcher::remove(state.inner(), project_id);
     lock(&state.db)?
         .remove_project(project_id)
         .map_err(|e| e.to_string())
@@ -411,6 +439,9 @@ pub async fn index_start(
 ) -> Result<()> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if lock(&state.index_cancels)?.contains_key(&project_id) {
+            return Err("An index run for this project is already in progress".to_string());
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         lock(&state.index_cancels)?.insert(project_id, cancel.clone());
         let result = (|| -> Result<IndexReport> {
@@ -455,6 +486,9 @@ pub async fn index_start(
                 Ok(())
             }
             Err(message) => {
+                if let Ok(mut db) = state.db.lock() {
+                    let _ = db.set_project_status(project_id, "error");
+                }
                 let _ = on_event.send(IndexEvent::Error {
                     message: message.clone(),
                 });
@@ -578,12 +612,91 @@ pub fn settings_export(state: State<'_, Arc<AppState>>, path: String) -> Result<
 
 #[tauri::command]
 pub fn data_reset(state: State<'_, Arc<AppState>>, remove_model: bool) -> Result<()> {
+    if let Ok(mut watchers) = state.watchers.lock() {
+        watchers.clear();
+    }
     lock(&state.db)?.reset_data().map_err(|e| e.to_string())?;
     if remove_model {
         state.reset_embedder();
         let _ = std::fs::remove_file(model_path());
     }
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogFile {
+    name: String,
+    bytes: u64,
+    modified: u64,
+}
+
+fn log_dir(app: &AppHandle) -> Result<std::path::PathBuf> {
+    app.path().app_log_dir().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn logs_list(app: AppHandle) -> Result<Vec<LogFile>> {
+    let dir = log_dir(&app)?;
+    let mut files: Vec<LogFile> = std::fs::read_dir(&dir)
+        .map_err(|e| e.to_string())?
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok()?;
+            if !meta.is_file() {
+                return None;
+            }
+            Some(LogFile {
+                name: entry.file_name().to_string_lossy().to_string(),
+                bytes: meta.len(),
+                modified: meta
+                    .modified()
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|since| since.as_secs())
+                    .unwrap_or(0),
+            })
+        })
+        .collect();
+    files.sort_by(|a, b| b.modified.cmp(&a.modified));
+    Ok(files)
+}
+
+/// Reads the tail of one log file. The name is checked against the log
+/// directory, so the UI cannot ask for an arbitrary path.
+#[tauri::command]
+pub fn logs_read(app: AppHandle, name: String, lines: usize) -> Result<String> {
+    if name.contains('/') || name.contains('\\') || name.starts_with('.') {
+        return Err("invalid log name".into());
+    }
+    let path = log_dir(&app)?.join(&name);
+    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let limit = lines.clamp(1, 2000);
+    let mut tail: Vec<&str> = text.lines().rev().take(limit).collect();
+    tail.reverse();
+    // Defence in depth: nothing should log a key, but a pasted curl command
+    // or a provider error could echo one.
+    Ok(tail
+        .iter()
+        .map(|line| redact_log(line))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+fn redact_log(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut redact_next = false;
+    for word in line.split_whitespace() {
+        if redact_next || word.starts_with("sk-") {
+            out.push_str("[redacted]");
+            redact_next = false;
+        } else {
+            out.push_str(word);
+            redact_next = word.eq_ignore_ascii_case("bearer");
+        }
+        out.push(' ');
+    }
+    out.trim_end().to_string()
 }
 
 /// Mirrors a UI log line into the file log. The frontend never sends file
@@ -594,5 +707,32 @@ pub fn app_log(level: String, category: String, message: String) {
         "error" => tauri_plugin_log::log::error!(target: "ui", "[{category}] {message}"),
         "warn" => tauri_plugin_log::log::warn!(target: "ui", "[{category}] {message}"),
         _ => tauri_plugin_log::log::info!(target: "ui", "[{category}] {message}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_loopback_may_skip_the_keyring() {
+        assert!(is_loopback("http://127.0.0.1:11434/v1"));
+        assert!(is_loopback("http://localhost:8080/v1"));
+        assert!(is_loopback("https://[::1]:443/v1"));
+        assert!(!is_loopback("https://api.example.com/v1"));
+        assert!(!is_loopback("http://192.168.1.10:8000/v1"));
+    }
+
+    #[test]
+    fn redacts_keys_and_bearer_tokens() {
+        assert_eq!(
+            redact_log("provider failed with sk-live-123 at /v1/chat"),
+            "provider failed with [redacted] at /v1/chat"
+        );
+        assert_eq!(
+            redact_log("Authorization: Bearer abc.def.ghi"),
+            "Authorization: Bearer [redacted]"
+        );
+        assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
     }
 }

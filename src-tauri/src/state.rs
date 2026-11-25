@@ -7,11 +7,14 @@ use diffuse_core::db::Db;
 use diffuse_core::embed::FastEmbedder;
 use diffuse_core::paths::models_dir;
 use diffuse_core::settings::AppConfig;
+use tauri::AppHandle;
 
 /// Process-wide state. The SQLite connection and the ONNX session are not
 /// `Sync`, so each lives behind a mutex; a single UI never contends for them
 /// except when two chats stream at once.
 pub struct AppState {
+    /// Watcher runs report through here: they have no frontend channel.
+    pub app: AppHandle,
     pub db: Mutex<Db>,
     pub config: Mutex<AppConfig>,
     pub config_path: PathBuf,
@@ -21,15 +24,18 @@ pub struct AppState {
     pub cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     /// Same, keyed by project id, kept apart from the chat flags.
     pub index_cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
+    /// One debounced watcher per project; dropping it stops the thread.
+    pub watchers: Mutex<HashMap<i64, crate::watcher::Handle>>,
 }
 
 impl AppState {
-    pub fn new(data_dir: &Path) -> Result<Self, String> {
+    pub fn new(app: AppHandle, data_dir: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(data_dir).map_err(|e| e.to_string())?;
         let db = Db::open(&data_dir.join("diffuse.db")).map_err(|e| e.to_string())?;
         let config_path = data_dir.join("settings.json");
         let config = AppConfig::load(&config_path).map_err(|e| e.to_string())?;
         Ok(Self {
+            app,
             db: Mutex::new(db),
             config: Mutex::new(config),
             config_path,
@@ -37,6 +43,7 @@ impl AppState {
             embedder: Mutex::new(None),
             cancels: Mutex::new(HashMap::new()),
             index_cancels: Mutex::new(HashMap::new()),
+            watchers: Mutex::new(HashMap::new()),
         })
     }
 

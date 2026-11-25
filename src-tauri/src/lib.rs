@@ -1,5 +1,6 @@
 mod commands;
 mod state;
+mod watcher;
 
 use std::sync::Arc;
 
@@ -36,8 +37,10 @@ pub fn run() {
         )
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
-            let state = AppState::new(&data_dir)?;
-            app.manage(Arc::new(state));
+            let state = Arc::new(AppState::new(app.handle().clone(), &data_dir)?);
+            // Existing projects are watched before the window opens.
+            watcher::apply(&state);
+            app.manage(state);
             log::info!(target: "app", "diffuse {} starting", env!("CARGO_PKG_VERSION"));
             Ok(())
         })
@@ -72,6 +75,8 @@ pub fn run() {
             commands::data_stats,
             commands::settings_export,
             commands::data_reset,
+            commands::logs_list,
+            commands::logs_read,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Diffuse");

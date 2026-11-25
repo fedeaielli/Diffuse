@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import { indexState } from './index.svelte'
 import { pushToast } from './toasts.svelte'
@@ -157,4 +158,28 @@ export async function stopIndex() {
   } catch (error) {
     pushToast(`Could not stop indexing: ${String(error)}`, 'error', 'app')
   }
+}
+
+/// One listener for watcher runs, which have no Channel: they only report a
+/// start and an end, and the end reloads the tree.
+export async function listenIndexEvents() {
+  await listen<{ projectId: number; status: string; chunks: number }>(
+    'index-status',
+    (event) => {
+      const { projectId, status, chunks } = event.payload
+      if (status === 'start') {
+        indexState.status = 'indexing'
+        indexState.projectId = projectId
+        indexState.error = ''
+        indexState.done = 0
+        indexState.total = 0
+        indexState.file = 'Watching for changes…'
+        return
+      }
+      if (indexState.projectId !== projectId) return
+      indexState.status = status === 'done' ? 'idle' : 'error'
+      indexState.chunks = chunks
+      void afterIndex()
+    },
+  )
 }
