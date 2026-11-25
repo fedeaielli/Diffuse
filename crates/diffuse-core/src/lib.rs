@@ -1,3 +1,4 @@
+pub mod chat;
 pub mod chunk;
 pub mod db;
 pub mod embed;

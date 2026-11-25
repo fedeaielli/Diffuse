@@ -138,3 +138,42 @@ pub struct IndexProgress {
     pub total: usize,
     pub file: String,
 }
+
+/// A global chat has `project_id = None`; a project chat is scoped to one
+/// project and never appears among the globals.
+#[derive(Debug, Clone, Serialize)]
+pub struct Chat {
+    pub id: i64,
+    pub project_id: Option<i64>,
+    pub title: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StoredMessage {
+    pub id: i64,
+    pub chat_id: i64,
+    pub role: String,
+    pub content: String,
+    pub reasoning: Option<String>,
+    pub created_at: i64,
+    pub model: Option<String>,
+    pub tokens_in: Option<i64>,
+    pub tokens_out: Option<i64>,
+    pub citations_json: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Everything a finished turn persists; `None` fields stay NULL.
+#[derive(Debug, Clone, Default)]
+pub struct NewMessage {
+    pub role: String,
+    pub content: String,
+    pub reasoning: Option<String>,
+    pub model: Option<String>,
+    pub tokens_in: Option<i64>,
+    pub tokens_out: Option<i64>,
+    pub citations_json: Option<String>,
+    pub error: Option<String>,
+}

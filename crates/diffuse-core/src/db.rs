@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
-use crate::model::{Chunk, FileKind, FileStatus, Hit, Project};
+use crate::model::{Chat, Chunk, FileKind, FileStatus, Hit, NewMessage, Project, StoredMessage};
 
 pub struct Db {
     conn: Connection,
@@ -47,6 +47,16 @@ pub struct Ingest<'a> {
     pub vectors: Vec<Vec<f32>>,
     pub model: &'a str,
     pub dim: usize,
+}
+
+fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
+    Ok(Chat {
+        id: row.get(0)?,
+        project_id: row.get(1)?,
+        title: row.get(2)?,
+        created_at: row.get(3)?,
+        updated_at: row.get(4)?,
+    })
 }
 
 pub fn now() -> i64 {
@@ -441,6 +451,133 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    pub fn create_chat(&mut self, project_id: Option<i64>, title: &str) -> Result<Chat> {
+        let timestamp = now();
+        self.conn.execute(
+            "INSERT INTO chats (project_id, title, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?3)",
+            params![project_id, title, timestamp],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(Chat {
+            id,
+            project_id,
+            title: title.to_string(),
+            created_at: timestamp,
+            updated_at: timestamp,
+        })
+    }
+
+    pub fn chats(&self) -> Result<Vec<Chat>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, project_id, title, created_at, updated_at
+             FROM chats ORDER BY updated_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map([], chat_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn chat(&self, id: i64) -> Result<Option<Chat>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, project_id, title, created_at, updated_at FROM chats WHERE id = ?1",
+                params![id],
+                chat_from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn rename_chat(&mut self, id: i64, title: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE chats SET title = ?1, updated_at = ?2 WHERE id = ?3",
+            params![title, now(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_chat(&mut self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM chats WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn touch_chat(&mut self, id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE chats SET updated_at = ?1 WHERE id = ?2",
+            params![now(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn messages(&self, chat_id: i64) -> Result<Vec<StoredMessage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, chat_id, role, content, reasoning, created_at, model,
+                    tokens_in, tokens_out, citations_json, error
+             FROM messages WHERE chat_id = ?1 ORDER BY id ASC",
+        )?;
+        let rows = stmt.query_map(params![chat_id], |row| {
+            Ok(StoredMessage {
+                id: row.get(0)?,
+                chat_id: row.get(1)?,
+                role: row.get(2)?,
+                content: row.get(3)?,
+                reasoning: row.get(4)?,
+                created_at: row.get(5)?,
+                model: row.get(6)?,
+                tokens_in: row.get(7)?,
+                tokens_out: row.get(8)?,
+                citations_json: row.get(9)?,
+                error: row.get(10)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    pub fn add_message(&mut self, chat_id: i64, message: NewMessage) -> Result<StoredMessage> {
+        let timestamp = now();
+        self.conn.execute(
+            "INSERT INTO messages
+             (chat_id, role, content, reasoning, created_at, model,
+              tokens_in, tokens_out, citations_json, error)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                chat_id,
+                message.role,
+                message.content,
+                message.reasoning,
+                timestamp,
+                message.model,
+                message.tokens_in,
+                message.tokens_out,
+                message.citations_json,
+                message.error,
+            ],
+        )?;
+        Ok(StoredMessage {
+            id: self.conn.last_insert_rowid(),
+            chat_id,
+            role: message.role,
+            content: message.content,
+            reasoning: message.reasoning,
+            created_at: timestamp,
+            model: message.model,
+            tokens_in: message.tokens_in,
+            tokens_out: message.tokens_out,
+            citations_json: message.citations_json,
+            error: message.error,
+        })
+    }
+
+    /// Regenerate drops the last answer only; the user question stays.
+    pub fn delete_last_assistant(&mut self, chat_id: i64) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM messages WHERE id = (
+                 SELECT id FROM messages WHERE chat_id = ?1 AND role = 'assistant'
+                 ORDER BY id DESC LIMIT 1)",
+            params![chat_id],
+        )?)
+    }
+
     /// All embeddings of one project for the active model, decoded once per
     /// generation. Brute-force cosine over this cache is fine for personal
     /// corpora; a vector DB stays out of scope.
@@ -615,6 +752,43 @@ mod tests {
         assert_eq!(db.prune_files(project.id, &[]).unwrap(), 1);
         assert!(db.generation(project.id).unwrap() > before);
         assert_eq!(db.chunk_count(project.id).unwrap(), 0);
+    }
+
+    #[test]
+    fn chats_and_messages_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let chat = db.create_chat(None, "First question").unwrap();
+        assert_eq!(db.chats().unwrap().len(), 1);
+
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "user".into(),
+                content: "hi".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "assistant".into(),
+                content: "yo".into(),
+                model: Some("m".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(db.messages(chat.id).unwrap().len(), 2);
+        assert_eq!(db.delete_last_assistant(chat.id).unwrap(), 1);
+        assert_eq!(db.messages(chat.id).unwrap().len(), 1);
+
+        db.rename_chat(chat.id, "Renamed").unwrap();
+        assert_eq!(db.chat(chat.id).unwrap().unwrap().title, "Renamed");
+        db.delete_chat(chat.id).unwrap();
+        assert!(db.messages(chat.id).unwrap().is_empty());
+        assert!(db.chats().unwrap().is_empty());
     }
 
     #[test]
