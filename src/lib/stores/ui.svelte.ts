@@ -1,3 +1,5 @@
+import type { Citation } from './chats.svelte'
+
 export type View = 'chats' | 'projects' | 'files'
 
 export type SettingsTab =
@@ -19,6 +21,7 @@ export const ui = $state({
   commandOpen: false,
   theme: 'dark',
   accent: '#0078d4',
+  preview: null as Citation | null,
 })
 
 /// Clicking the active rail item folds the panel, like GitPad.
@@ -37,6 +40,14 @@ export function toggleSidebar() {
 
 export function toggleRightPanel() {
   ui.rightPanelOpen = !ui.rightPanelOpen
+}
+
+export function openPreview(citation: Citation) {
+  ui.preview = citation
+}
+
+export function closePreview() {
+  ui.preview = null
 }
 
 export function openSettings(tab: SettingsTab = 'appearance') {

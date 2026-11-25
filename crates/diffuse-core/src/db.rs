@@ -56,6 +56,7 @@ fn chat_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Chat> {
         title: row.get(2)?,
         created_at: row.get(3)?,
         updated_at: row.get(4)?,
+        settings_json: row.get(5)?,
     })
 }
 
@@ -465,23 +466,33 @@ impl Db {
             title: title.to_string(),
             created_at: timestamp,
             updated_at: timestamp,
+            settings_json: None,
         })
     }
 
     pub fn chats(&self) -> Result<Vec<Chat>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, project_id, title, created_at, updated_at
+            "SELECT id, project_id, title, created_at, updated_at, settings_json
              FROM chats ORDER BY updated_at DESC, id DESC",
         )?;
         let rows = stmt.query_map([], chat_from_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    pub fn set_chat_settings(&mut self, id: i64, settings: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE chats SET settings_json = ?1, updated_at = ?2 WHERE id = ?3",
+            params![settings, now(), id],
+        )?;
+        Ok(())
+    }
+
     pub fn chat(&self, id: i64) -> Result<Option<Chat>> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, project_id, title, created_at, updated_at FROM chats WHERE id = ?1",
+                "SELECT id, project_id, title, created_at, updated_at, settings_json
+                 FROM chats WHERE id = ?1",
                 params![id],
                 chat_from_row,
             )

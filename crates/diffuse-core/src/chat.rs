@@ -5,9 +5,12 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::chunk::count_tokens;
+use crate::db::Db;
+use crate::embed::Embedder;
 use crate::error::{Error, Result};
-use crate::model::Hit;
-use crate::settings::Budget;
+use crate::model::{Hit, NewMessage, StoredMessage};
+use crate::retrieve::{self, SearchOptions};
+use crate::settings::{Budget, Retrieval, RetrievalMode};
 
 /// The provider is an OpenAI-compatible endpoint; the key never leaves the
 /// keyring, so it arrives here only for the duration of a request.
@@ -488,9 +491,184 @@ fn infer_citations(answer: &str, sources: &[Source]) -> Vec<Citation> {
     found
 }
 
+/// What the caller sees while one turn runs. `Done` always arrives last and
+/// carries the persisted message, so the UI never has to re-read the DB.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AskEvent {
+    Sources { sources: Vec<Source> },
+    Delta { text: String },
+    Reasoning { text: String },
+    Done { summary: Box<AskSummary> },
+    /// A failure before the stream starts (bad config, missing chat, HTTP
+    /// error); the UI shows it in place of the answer.
+    Error { message: String },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AskSummary {
+    pub message: StoredMessage,
+    pub sources: Vec<Source>,
+    pub citations: Vec<Citation>,
+    pub stopped: bool,
+    pub truncated: bool,
+    pub degraded: bool,
+}
+
+/// One chat turn: retrieve, fit the budget, stream, validate citations and
+/// persist the answer. The caller persists the user message beforehand.
+pub fn ask(
+    db: &mut Db,
+    embedder: Option<&dyn Embedder>,
+    chat_id: i64,
+    question: &str,
+    retrieval: &Retrieval,
+    cfg: &ChatConfig,
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(AskEvent),
+) -> Result<AskSummary> {
+    let chat = db
+        .chat(chat_id)?
+        .ok_or_else(|| Error::Message(format!("chat {chat_id} does not exist")))?;
+    let mut budget = retrieval.budget();
+    // A chat may override only the number of sources; everything else stays
+    // profile-driven.
+    if let Some(top_k) = chat
+        .settings_json
+        .as_deref()
+        .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+        .and_then(|value| value.get("topK").and_then(|value| value.as_u64()))
+    {
+        budget.top_k = (top_k as u32).clamp(1, 12);
+    }
+    let mut mode = retrieval.mode;
+    // Without the ONNX model the app keeps working in FTS-only mode and says
+    // so, instead of failing the request.
+    let degraded = embedder.is_none() && mode != RetrievalMode::Fts;
+    if degraded {
+        mode = RetrievalMode::Fts;
+    }
+
+    let mut history: Vec<ChatMessage> = db
+        .messages(chat_id)?
+        .into_iter()
+        .filter(|message| message.error.is_none() && !message.content.is_empty())
+        .map(|message| ChatMessage::new(&message.role, message.content))
+        .collect();
+    // The caller already persisted the current question; the prompt adds it
+    // again under "Question:", so it must not be duplicated as history.
+    if history.last().is_some_and(|message| message.role == "user" && message.content == question) {
+        history.pop();
+    }
+    let hits = retrieve::search(
+        db,
+        chat.project_id,
+        question,
+        SearchOptions {
+            mode,
+            top_k: budget.top_k,
+            min_term_hits: retrieval.min_term_hits,
+            embedder,
+        },
+    )?;
+    let (sources, history, used) = fit_sources(question, &history, hits, budget)?;
+    emit(AskEvent::Sources { sources: sources.clone() });
+
+    let (content, reasoning, citations, citations_json, error, stopped, truncated, tokens_in, tokens_out);
+    if sources.is_empty() {
+        content = "I don't know.".to_string();
+        reasoning = None;
+        citations = Vec::new();
+        citations_json = None;
+        error = None;
+        stopped = false;
+        truncated = false;
+        tokens_in = Some(used as i64);
+        tokens_out = Some(count_tokens(&content)? as i64);
+        emit(AskEvent::Delta { text: content.clone() });
+    } else {
+        let mut emitter = |event: StreamEvent| match event {
+            StreamEvent::Delta(text) => emit(AskEvent::Delta { text }),
+            StreamEvent::Reasoning(text) => emit(AskEvent::Reasoning { text }),
+            StreamEvent::Usage { .. } => {}
+        };
+        let outcome = stream(cfg, &history, question, &sources, cancel, &mut emitter);
+        let outcome = match outcome {
+            Ok(outcome) => outcome,
+            Err(failure) => {
+                // Keep the partial text and the error: losing what already
+                // streamed would be worse than not saving at all.
+                let message = db.add_message(
+                    chat_id,
+                    NewMessage {
+                        role: "assistant".into(),
+                        content: String::new(),
+                        model: Some(cfg.model.clone()),
+                        error: Some(failure.to_string()),
+                        ..Default::default()
+                    },
+                )?;
+                db.touch_chat(chat_id)?;
+                let summary = AskSummary {
+                    message,
+                    sources,
+                    citations: Vec::new(),
+                    stopped: false,
+                    truncated: false,
+                    degraded,
+                };
+                emit(AskEvent::Done { summary: Box::new(summary.clone()) });
+                return Ok(summary);
+            }
+        };
+        let (cleaned, found) = validate_citations(&outcome.content, &sources);
+        content = cleaned;
+        reasoning = (!outcome.reasoning.is_empty()).then_some(outcome.reasoning);
+        citations_json = (!found.is_empty()).then(|| serde_json::to_string(&found).ok()).flatten();
+        citations = found;
+        stopped = outcome.stopped;
+        truncated = outcome.finish_reason.as_deref() == Some("length");
+        tokens_in = Some(outcome.prompt_tokens.map_or(used as u32, |tokens| tokens.max(used as u32)) as i64);
+        tokens_out = Some(match outcome.completion_tokens {
+            Some(tokens) => tokens as i64,
+            None => count_tokens(&content)? as i64,
+        });
+        error = None;
+    }
+
+    let message = db.add_message(
+        chat_id,
+        NewMessage {
+            role: "assistant".into(),
+            content,
+            reasoning,
+            model: Some(cfg.model.clone()),
+            tokens_in,
+            tokens_out,
+            citations_json,
+            error,
+        },
+    )?;
+    db.touch_chat(chat_id)?;
+    let summary = AskSummary {
+        message,
+        sources,
+        citations,
+        stopped,
+        truncated,
+        degraded,
+    };
+    emit(AskEvent::Done { summary: Box::new(summary.clone()) });
+    Ok(summary)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chunk::ChunkOptions;
+    use crate::embed::FakeEmbedder;
+    use crate::index::{index_project, IndexOptions};
+    use crate::settings::Profile;
     use std::io::Write;
     use std::net::TcpListener;
     use std::thread;
@@ -538,6 +716,81 @@ mod tests {
             "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
             body.len()
         )
+    }
+
+    fn seeded(dir: &std::path::Path) -> (Db, crate::model::Chat) {
+        let root = dir.join("corpus");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(
+            root.join("deploy.md"),
+            "The deploy script waits for the health check before switching traffic.",
+        )
+        .unwrap();
+        let mut db = Db::open(&dir.join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &IndexOptions {
+                chunks: ChunkOptions::default(),
+                ..Default::default()
+            },
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        let chat = db.create_chat(Some(project.id), "Deploy").unwrap();
+        (db, chat)
+    }
+
+    #[test]
+    fn one_turn_streams_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, chat) = seeded(dir.path());
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"It waits for the health check [1].\"},\"finish_reason\":\"stop\"}]}\n\n\
+                   data: [DONE]\n\n";
+        let base = mock(vec![http(sse, "text/event-stream")]);
+        let mut events = Vec::new();
+        let summary = ask(
+            &mut db,
+            Some(&FakeEmbedder::new()),
+            chat.id,
+            "What does the deploy script wait for?",
+            &Retrieval {
+                profile: Profile::Standard,
+                ..Default::default()
+            },
+            &config(base),
+            &AtomicBool::new(false),
+            &mut |event| events.push(event),
+        )
+        .unwrap();
+        assert_eq!(summary.message.content, "It waits for the health check [1].");
+        assert_eq!(summary.citations.len(), 1);
+        assert!(!summary.degraded);
+        assert!(matches!(events.last(), Some(AskEvent::Done { .. })));
+        assert_eq!(db.messages(chat.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn abstains_without_calling_the_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, chat) = seeded(dir.path());
+        // Port 1 is never listening: a call here would fail loudly.
+        let summary = ask(
+            &mut db,
+            Some(&FakeEmbedder::new()),
+            chat.id,
+            "chocolate cake recipe",
+            &Retrieval::default(),
+            &config("http://127.0.0.1:1/v1".into()),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(summary.message.content, "I don't know.");
+        assert!(summary.sources.is_empty());
     }
 
     #[test]

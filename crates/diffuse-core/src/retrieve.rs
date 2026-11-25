@@ -363,6 +363,51 @@ mod tests {
     }
 
     #[test]
+    fn a_global_search_merges_two_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let embedder = FakeEmbedder::new();
+        let mut projects = Vec::new();
+        for (name, text) in [
+            ("alpha", "The deploy waits for the health check."),
+            ("beta", "The deploy rollback restores the previous build."),
+        ] {
+            let root = dir.path().join(name);
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join("deploy.md"), text).unwrap();
+            let project = db.add_project(&root.canonicalize().unwrap(), name).unwrap();
+            index_project(
+                &mut db,
+                &project,
+                &embedder,
+                &IndexOptions::default(),
+                &AtomicBool::new(false),
+                |_| {},
+            )
+            .unwrap();
+            projects.push(project.id);
+        }
+        let hits = search(
+            &db,
+            None,
+            "deploy",
+            SearchOptions {
+                mode: RetrievalMode::Hybrid,
+                top_k: 5,
+                min_term_hits: 1,
+                embedder: Some(&embedder),
+            },
+        )
+        .unwrap();
+        for project in projects {
+            assert!(
+                hits.iter().any(|hit| hit.project_id == project),
+                "project {project} missing from the global merge"
+            );
+        }
+    }
+
+    #[test]
     fn fts_needs_no_model_and_vector_needs_one() {
         let dir = tempfile::tempdir().unwrap();
         let (db, project) = seed(dir.path());

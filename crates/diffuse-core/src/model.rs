@@ -148,6 +148,8 @@ pub struct Chat {
     pub title: String,
     pub created_at: i64,
     pub updated_at: i64,
+    /// Per-chat overrides (`{"topK": n}`); NULL means use the profile.
+    pub settings_json: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

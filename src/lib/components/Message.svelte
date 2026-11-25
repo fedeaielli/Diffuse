@@ -1,0 +1,122 @@
+<script lang="ts">
+  import { citationsOf, type ChatMessage } from '../stores/chats.svelte'
+  import { openPreview } from '../stores/ui.svelte'
+
+  const { message, streaming = false }: { message: ChatMessage; streaming?: boolean } = $props()
+  const citations = $derived(citationsOf(message))
+  const isUser = $derived(message.role === 'user')
+</script>
+
+<article class="message" class:user={isUser}>
+  <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
+  {#if message.reasoning && !isUser}
+    <details class="reasoning">
+      <summary>Reasoning</summary>
+      <p>{message.reasoning}</p>
+    </details>
+  {/if}
+  <!-- ponytail: plain text, no Markdown parser; add a sanitized renderer in M4. -->
+  <div class="content">{message.content}{#if streaming}<span class="caret" aria-hidden="true"></span>{/if}</div>
+  {#if message.error}
+    <p class="error" role="alert">{message.error}</p>
+  {/if}
+  {#if citations.length}
+    <div class="citations">
+      {#each citations as citation (citation.index)}
+        <button
+          type="button"
+          class="citation"
+          title={`${citation.project}/${citation.path}:${citation.locator}`}
+          onclick={() => openPreview(citation)}
+        >
+          [{citation.index}] {citation.path.split('/').at(-1)}:{citation.locator}
+        </button>
+      {/each}
+    </div>
+  {/if}
+</article>
+
+<style>
+  .message {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    max-width: 46rem;
+    margin: 0 auto var(--sp-4);
+    color: var(--text);
+  }
+  .message.user {
+    align-items: flex-end;
+  }
+  .who {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .content {
+    box-sizing: border-box;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-1);
+    font-size: var(--fs-md);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .user .content {
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  }
+  .caret {
+    display: inline-block;
+    width: 0.5em;
+    height: 1em;
+    margin-left: 2px;
+    background: var(--accent-fg);
+    vertical-align: text-bottom;
+    animation: blink 1s steps(2) infinite;
+  }
+  @keyframes blink {
+    to {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .caret {
+      animation: none;
+    }
+  }
+  .reasoning {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .reasoning p {
+    margin: var(--sp-1) 0 0;
+    white-space: pre-wrap;
+  }
+  .citations {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+  }
+  .citation {
+    padding: var(--sp-05) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+    color: var(--accent-fg);
+    font-family: var(--font-mono, monospace);
+    font-size: var(--fs-xs);
+    cursor: pointer;
+  }
+  .citation:hover {
+    border-color: var(--accent);
+  }
+  .error {
+    margin: 0;
+    color: var(--err);
+    font-size: var(--fs-sm);
+  }
+</style>

@@ -1,21 +1,291 @@
+import { Channel, invoke } from '@tauri-apps/api/core'
+import { pushToast } from './toasts.svelte'
+
 export interface Chat {
   id: number
   projectId: number | null
   title: string
+  createdAt: number
   updatedAt: number
+  settingsJson: string | null
 }
+
+export interface Citation {
+  index: number
+  chunkId: number
+  project: string
+  path: string
+  locator: string
+  text: string
+  validated: boolean
+}
+
+export interface Source {
+  index: number
+  chunkId: number
+  project: string
+  path: string
+  locator: string
+  text: string
+}
+
+export interface ChatMessage {
+  id: number
+  chatId: number
+  role: 'user' | 'assistant'
+  content: string
+  reasoning: string | null
+  createdAt: number
+  model: string | null
+  tokensIn: number | null
+  tokensOut: number | null
+  citationsJson: string | null
+  error: string | null
+}
+
+interface Summary {
+  message: ChatMessage
+  sources: Source[]
+  citations: Citation[]
+  stopped: boolean
+  truncated: boolean
+  degraded: boolean
+}
+
+type AskEvent =
+  | { type: 'sources'; sources: Source[] }
+  | { type: 'delta'; text: string }
+  | { type: 'reasoning'; text: string }
+  | { type: 'done'; summary: Summary }
+  | { type: 'error'; message: string }
 
 export const chats = $state({
   items: [] as Chat[],
   activeId: null as number | null,
+  messages: [] as ChatMessage[],
+  sources: [] as Source[],
+  citations: [] as Citation[],
   streaming: false,
+  degraded: false,
+  error: '',
 })
 
 export function getActiveChat(): Chat | null {
   return chats.items.find((chat) => chat.id === chats.activeId) ?? null
 }
 
-/// Global chats are the ones with no project; project chats live under it.
 export function globalChats(): Chat[] {
   return chats.items.filter((chat) => chat.projectId === null)
+}
+
+export function projectChats(projectId: number): Chat[] {
+  return chats.items.filter((chat) => chat.projectId === projectId)
+}
+
+export function citationsOf(message: ChatMessage): Citation[] {
+  if (!message.citationsJson) return []
+  try {
+    return JSON.parse(message.citationsJson) as Citation[]
+  } catch {
+    return []
+  }
+}
+
+export async function loadChats() {
+  try {
+    chats.items = await invoke<Chat[]>('chats_list')
+  } catch (error) {
+    pushToast(`Could not load chats: ${String(error)}`, 'error', 'app')
+  }
+}
+
+export async function selectChat(id: number) {
+  chats.activeId = id
+  chats.error = ''
+  await loadMessages(id)
+}
+
+export async function loadMessages(id: number) {
+  try {
+    const messages = await invoke<ChatMessage[]>('chat_messages', { chatId: id })
+    // A stream in flight owns the tail; reloading would drop its partial text.
+    if (chats.streaming && chats.activeId === id) return
+    chats.messages = messages
+    const last = [...messages].reverse().find((message) => message.role === 'assistant')
+    chats.citations = last ? citationsOf(last) : []
+  } catch (error) {
+    pushToast(`Could not load messages: ${String(error)}`, 'error', 'app')
+  }
+}
+
+export async function createChat(projectId: number | null = null): Promise<Chat | null> {
+  try {
+    const chat = await invoke<Chat>('chat_create', { projectId, title: 'New chat' })
+    chats.items.unshift(chat)
+    chats.activeId = chat.id
+    chats.messages = []
+    chats.sources = []
+    chats.citations = []
+    return chat
+  } catch (error) {
+    pushToast(`Could not create the chat: ${String(error)}`, 'error', 'app')
+    return null
+  }
+}
+
+export async function renameChat(id: number, title: string) {
+  const trimmed = title.trim()
+  if (!trimmed) return
+  try {
+    await invoke('chat_rename', { chatId: id, title: trimmed })
+    const chat = chats.items.find((item) => item.id === id)
+    if (chat) chat.title = trimmed
+  } catch (error) {
+    pushToast(`Could not rename the chat: ${String(error)}`, 'error', 'app')
+  }
+}
+
+export async function deleteChat(id: number) {
+  try {
+    await invoke('chat_delete', { chatId: id })
+    chats.items = chats.items.filter((chat) => chat.id !== id)
+    if (chats.activeId === id) {
+      chats.activeId = chats.items[0]?.id ?? null
+      chats.messages = []
+      chats.sources = []
+      chats.citations = []
+      if (chats.activeId !== null) await loadMessages(chats.activeId)
+    }
+  } catch (error) {
+    pushToast(`Could not delete the chat: ${String(error)}`, 'error', 'app')
+  }
+}
+
+export async function setChatTopK(topK: number | null) {
+  const chat = getActiveChat()
+  if (!chat) return
+  try {
+    await invoke('chat_set_top_k', { chatId: chat.id, topK })
+    chat.settingsJson = topK === null ? null : JSON.stringify({ topK })
+  } catch (error) {
+    pushToast(`Could not update the chat: ${String(error)}`, 'error', 'app')
+  }
+}
+
+export function chatTopK(chat: Chat | null): number | null {
+  if (!chat?.settingsJson) return null
+  try {
+    const parsed = JSON.parse(chat.settingsJson) as { topK?: number }
+    return typeof parsed.topK === 'number' ? parsed.topK : null
+  } catch {
+    return null
+  }
+}
+
+async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', question?: string) {
+  if (chats.streaming) return
+  chats.streaming = true
+  chats.error = ''
+  chats.degraded = false
+  chats.sources = []
+  chats.citations = []
+  if (question !== undefined) {
+    chats.messages.push({
+      id: -2,
+      chatId,
+      role: 'user',
+      content: question,
+      reasoning: null,
+      createdAt: Date.now() / 1000,
+      model: null,
+      tokensIn: null,
+      tokensOut: null,
+      citationsJson: null,
+      error: null,
+    })
+  } else {
+    // Regenerate: drop the visible answer, the backend drops the stored one.
+    while (chats.messages.length && chats.messages.at(-1)?.role === 'assistant') {
+      chats.messages.pop()
+    }
+  }
+  chats.messages.push({
+    id: -1,
+    chatId,
+    role: 'assistant',
+    content: '',
+    reasoning: null,
+    createdAt: Date.now() / 1000,
+    model: null,
+    tokensIn: null,
+    tokensOut: null,
+    citationsJson: null,
+    error: null,
+  })
+  const partial = chats.messages.at(-1)!
+
+  const channel = new Channel<AskEvent>()
+  channel.onmessage = (event) => {
+    if (event.type === 'sources') {
+      chats.sources = event.sources
+    } else if (event.type === 'delta') {
+      partial.content += event.text
+    } else if (event.type === 'reasoning') {
+      partial.reasoning = (partial.reasoning ?? '') + event.text
+    } else if (event.type === 'error') {
+      partial.error = event.message
+      chats.error = event.message
+      chats.streaming = false
+    } else if (event.type === 'done') {
+      const summary = event.summary
+      chats.sources = summary.sources
+      chats.citations = summary.citations
+      chats.degraded = summary.degraded
+      if (summary.truncated) pushToast('Output truncated by the model limit.', 'warning', 'app')
+      if (summary.degraded) pushToast('Embeddings unavailable: searching keywords only.', 'warning', 'app')
+      void finish(chatId)
+    }
+  }
+
+  try {
+    const args =
+      command === 'chat_send' ? { chatId, question, onEvent: channel } : { chatId, onEvent: channel }
+    await invoke(command, args)
+    if (chats.streaming) await finish(chatId)
+  } catch (error) {
+    chats.streaming = false
+    partial.error = String(error)
+    chats.error = String(error)
+  }
+}
+
+async function finish(chatId: number) {
+  chats.streaming = false
+  await loadMessages(chatId)
+  await loadChats()
+}
+
+export async function sendQuestion(question: string) {
+  const text = question.trim()
+  if (!text || chats.streaming) return
+  let chat = getActiveChat()
+  if (!chat) chat = await createChat(null)
+  if (!chat) return
+  await run(chat.id, 'chat_send', text)
+}
+
+export async function regenerate() {
+  const chat = getActiveChat()
+  if (!chat || chats.streaming) return
+  await run(chat.id, 'chat_regenerate')
+}
+
+export async function stopStreaming() {
+  const chat = getActiveChat()
+  if (!chat) return
+  try {
+    await invoke('chat_stop', { chatId: chat.id })
+  } catch (error) {
+    pushToast(`Could not stop: ${String(error)}`, 'error', 'app')
+  }
 }

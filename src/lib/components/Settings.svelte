@@ -2,6 +2,8 @@
   import { ui, type SettingsTab } from '../stores/ui.svelte'
   import { THEMES, applyTheme, applyAccent } from '../utils/themes'
   import { focusTrap } from '../utils/focus'
+  import ModelsSection from './ModelsSection.svelte'
+  import { saveSettingsSoon, settings } from '../stores/settings.svelte'
 
   const TABS: { id: SettingsTab; label: string }[] = [
     { id: 'appearance', label: 'Appearance' },
@@ -22,14 +24,16 @@
     ui.theme = id
     applyTheme(id)
     applyAccent(ui.accent)
+    settings.value.appearance.theme = id
+    saveSettingsSoon()
   }
 
   function chooseAccent(color: string) {
     ui.accent = color
     applyAccent(color)
+    settings.value.appearance.accent = color
+    saveSettingsSoon()
   }
-
-  // ponytail: appearance changes are live but not persisted; settings.json lands in M1.
 </script>
 
 <div class="scrim" role="presentation" onclick={close}></div>
@@ -114,12 +118,8 @@
           </div>
         </div>
 
-        <p class="note">Appearance is not persisted yet. Settings are written from M1.</p>
       {:else if ui.settingsTab === 'models'}
-        <p class="note">
-          Provider, Base URL, model list and API key fields arrive with the provider client
-          in M3. Keys go to the OS keyring, never to a file.
-        </p>
+        <ModelsSection />
       {:else if ui.settingsTab === 'indexing'}
         <p class="note">
           Watcher, debounce, exclusions, chunk size and reindex controls arrive with the

@@ -1,6 +1,12 @@
 mod commands;
+mod state;
 
+use std::sync::Arc;
+
+use tauri::Manager;
 use tauri_plugin_log::log;
+
+use state::AppState;
 
 pub fn run() {
     tauri::Builder::default()
@@ -28,11 +34,34 @@ pub fn run() {
                 .level(tauri_plugin_log::log::LevelFilter::Info)
                 .build(),
         )
-        .setup(|_app| {
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let state = AppState::new(&data_dir)?;
+            app.manage(Arc::new(state));
             log::info!(target: "app", "diffuse {} starting", env!("CARGO_PKG_VERSION"));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![commands::app_log])
+        .invoke_handler(tauri::generate_handler![
+            commands::app_log,
+            commands::config_get,
+            commands::config_save,
+            commands::provider_key_status,
+            commands::provider_key_set,
+            commands::provider_key_clear,
+            commands::provider_models,
+            commands::model_status,
+            commands::model_fetch,
+            commands::model_verify,
+            commands::chats_list,
+            commands::chat_create,
+            commands::chat_rename,
+            commands::chat_delete,
+            commands::chat_messages,
+            commands::chat_set_top_k,
+            commands::chat_send,
+            commands::chat_regenerate,
+            commands::chat_stop,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Diffuse");
 }

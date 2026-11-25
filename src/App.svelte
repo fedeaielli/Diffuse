@@ -10,6 +10,8 @@
   import Toasts from './lib/components/Toasts.svelte'
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import { ui, toggleSidebar, toggleRightPanel, openSettings, selectView } from './lib/stores/ui.svelte'
+  import { loadSettings, settings } from './lib/stores/settings.svelte'
+  import { chats, loadChats, selectChat } from './lib/stores/chats.svelte'
   import { applyTheme, applyAccent } from './lib/utils/themes'
   import { resist } from './lib/utils/rubberband'
   import { tip } from './lib/utils/tooltip'
@@ -110,6 +112,17 @@
   onMount(() => {
     onWindowResize()
     window.addEventListener('resize', onWindowResize)
+    void (async () => {
+      await loadSettings()
+      ui.theme = settings.value.appearance.theme
+      ui.accent = settings.value.appearance.accent
+      ui.sidebarOpen = settings.value.ui.sidebarOpen
+      ui.sidebarWidth = settings.value.ui.sidebarWidth
+      ui.rightPanelOpen = settings.value.ui.rightPanelOpen
+      ui.rightPanelWidth = settings.value.ui.rightPanelWidth
+      await loadChats()
+      if (chats.items.length) await selectChat(chats.items[0].id)
+    })()
     return () => window.removeEventListener('resize', onWindowResize)
   })
 </script>

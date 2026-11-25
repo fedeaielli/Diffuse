@@ -1,13 +1,48 @@
 <script lang="ts">
-  import { settings } from '../stores/settings.svelte'
+  import {
+    chatTopK,
+    chats,
+    getActiveChat,
+    setChatTopK,
+    type Source,
+  } from '../stores/chats.svelte'
   import { indexState } from '../stores/index.svelte'
   import { getActiveProject } from '../stores/projects.svelte'
-  import { openSettings, toggleRightPanel } from '../stores/ui.svelte'
+  import { settings } from '../stores/settings.svelte'
+  import { openPreview, openSettings, toggleRightPanel } from '../stores/ui.svelte'
+  import { budgetOf } from '../utils/config'
 
   const activeProject = $derived(getActiveProject())
   const provider = $derived(settings.value.provider)
   const profile = $derived(settings.value.retrieval)
-  const chunks = $derived(indexState.chunks)
+  const budget = $derived(budgetOf(profile))
+  const activeChat = $derived(getActiveChat())
+  const override = $derived(chatTopK(activeChat))
+  const sources = $derived(chats.sources)
+
+  const lastAnswer = $derived(
+    [...chats.messages].reverse().find((message) => message.role === 'assistant'),
+  )
+  const usedTokens = $derived(
+    (lastAnswer?.tokensIn ?? 0) + (lastAnswer?.tokensOut ?? 0),
+  )
+  const usedPercent = $derived(
+    Math.min(100, Math.round((usedTokens / Math.max(1, budget.contextWindow)) * 100)),
+  )
+
+  const cited = $derived(new Set(chats.citations.map((citation) => citation.chunkId)))
+
+  function preview(source: Source) {
+    openPreview({
+      index: source.index,
+      chunkId: source.chunkId,
+      project: source.project,
+      path: source.path,
+      locator: source.locator,
+      text: source.text,
+      validated: cited.has(source.chunkId),
+    })
+  }
 </script>
 
 <aside class="panel" aria-label="RAG settings">
@@ -27,26 +62,56 @@
 
   <div class="scroll">
     <section>
+      <h2>Sources</h2>
+      {#if sources.length === 0}
+        <p class="note">Sources for the next answer appear here.</p>
+      {:else}
+        <ol class="sources">
+          {#each sources as source (source.chunkId)}
+            <li>
+              <button type="button" class="source" onclick={() => preview(source)}>
+                <span class="label">[{source.index}] {source.path.split('/').at(-1)}</span>
+                <span class="where">{source.project} · {source.locator}</span>
+              </button>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    </section>
+
+    <section>
+      <h2>Context</h2>
+      <div class="meter" role="meter" aria-valuemin={0} aria-valuemax={budget.contextWindow} aria-valuenow={usedTokens} aria-label="Context used">
+        <span style:width="{usedPercent}%"></span>
+      </div>
+      <p class="note">
+        {usedTokens.toLocaleString()} / {budget.contextWindow.toLocaleString()} tokens · profile
+        {profile.profile}
+      </p>
+      <label class="field">
+        <span>Sources for this chat</span>
+        <select
+          value={override === null ? '' : String(override)}
+          onchange={(event) =>
+            void setChatTopK(event.currentTarget.value === '' ? null : Number(event.currentTarget.value))}
+        >
+          <option value="">Profile ({budget.topK})</option>
+          {#each [1, 2, 3, 4, 5, 6, 8, 10, 12] as count (count)}
+            <option value={String(count)}>{count}</option>
+          {/each}
+        </select>
+      </label>
+    </section>
+
+    <section>
       <h2>Provider</h2>
       <dl>
-        <dt>Preset</dt>
-        <dd>{provider.preset}</dd>
         <dt>Base URL</dt>
         <dd class="path">{provider.baseUrl || 'Not set'}</dd>
         <dt>Model</dt>
         <dd>{provider.model || 'Not set'}</dd>
-      </dl>
-    </section>
-
-    <section>
-      <h2>Retrieval</h2>
-      <dl>
-        <dt>Profile</dt>
-        <dd>{profile.profile}</dd>
-        <dt>Sources</dt>
-        <dd>{profile.topK}</dd>
         <dt>Mode</dt>
-        <dd>{profile.mode}</dd>
+        <dd>{profile.mode}{chats.degraded ? ' (keyword fallback)' : ''}</dd>
       </dl>
     </section>
 
@@ -57,17 +122,10 @@
         <dd>{activeProject?.name ?? 'None'}</dd>
         <dt>Status</dt>
         <dd>{indexState.status}</dd>
-        <dt>Chunks</dt>
-        <dd>{chunks.toLocaleString()}</dd>
         <dt>Embedding model</dt>
         <dd>{indexState.modelReady ? 'Ready' : 'Not downloaded'}</dd>
       </dl>
     </section>
-
-    <p class="note">
-      These values are defaults for new chats. Per-chat overrides arrive with the chat
-      engine.
-    </p>
 
     <button type="button" class="btn" onclick={() => openSettings('models')}>
       Open settings
@@ -79,6 +137,10 @@
   .panel {
     display: flex;
     flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
     background: var(--surface-1);
   }
   .head {
@@ -86,41 +148,44 @@
     align-items: center;
     justify-content: space-between;
     box-sizing: border-box;
-    flex: 0 0 var(--h-tabbar);
-    padding: 0 var(--sp-25) 0 var(--sp-2);
+    min-height: var(--h-tabbar);
+    padding: 0 var(--sp-1) 0 var(--sp-25);
+    border-bottom: 1px solid var(--border);
     color: var(--muted);
     font-size: var(--fs-xs);
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  .head svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.3;
-    stroke-linecap: round;
-  }
   .scroll {
     flex: 1;
     min-height: 0;
-    overflow: auto;
+    overflow-y: auto;
     padding: var(--sp-2);
   }
-  section + section {
-    margin-top: var(--sp-4);
+  section {
+    padding: var(--sp-2) var(--sp-1) var(--sp-3);
+    border-bottom: 1px solid var(--divider);
+  }
+  section:last-of-type {
+    border-bottom: 0;
   }
   h2 {
-    margin: 0 0 var(--sp-1);
-    color: var(--accent-fg);
+    margin: 0 0 var(--sp-2);
+    color: var(--muted);
     font-size: var(--fs-xs);
-    font-weight: 500;
-    letter-spacing: 0.08em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
+  }
+  .note {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    line-height: 1.45;
   }
   dl {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    grid-template-columns: auto 1fr;
     gap: var(--sp-1) var(--sp-2);
     margin: 0;
     font-size: var(--fs-sm);
@@ -133,16 +198,109 @@
     overflow-wrap: anywhere;
   }
   .path {
+    font-family: var(--font-mono, monospace);
     font-size: var(--fs-xs);
-    color: var(--muted);
   }
-  .note {
-    margin: var(--sp-4) 0 var(--sp-2);
+  .sources {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .source {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    width: 100%;
+    padding: var(--sp-1) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .source:hover {
+    border-color: var(--accent);
+  }
+  .label {
+    overflow: hidden;
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .where {
+    color: var(--muted);
+    font-size: var(--fs-2xs);
+  }
+  .meter {
+    height: 6px;
+    margin-bottom: var(--sp-1);
+    overflow: hidden;
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
+  }
+  .meter span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-05);
+    margin-top: var(--sp-2);
     color: var(--muted);
     font-size: var(--fs-xs);
-    line-height: 1.5;
+  }
+  select {
+    padding: var(--sp-05) var(--sp-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-0);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
   }
   .btn {
     width: 100%;
+    margin-top: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .btn:hover {
+    border-color: var(--accent);
+  }
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .icon-btn svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
   }
 </style>

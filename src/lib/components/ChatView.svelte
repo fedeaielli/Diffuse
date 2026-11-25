@@ -1,19 +1,62 @@
 <script lang="ts">
-  import { getActiveChat } from '../stores/chats.svelte'
+  import Message from './Message.svelte'
+  import Composer from './Composer.svelte'
+  import SourcePreview from './SourcePreview.svelte'
+  import {
+    chats,
+    createChat,
+    getActiveChat,
+    regenerate,
+    sendQuestion,
+  } from '../stores/chats.svelte'
   import { getActiveProject } from '../stores/projects.svelte'
   import { settings } from '../stores/settings.svelte'
   import { ui, toggleRightPanel } from '../stores/ui.svelte'
 
   const activeChat = $derived(getActiveChat())
   const activeProject = $derived(getActiveProject())
+  const model = $derived(settings.value.provider.model || 'No model')
+  const hasMessages = $derived(chats.messages.length > 0)
+  let scroller: HTMLDivElement | null = $state(null)
+
+  $effect(() => {
+    // Reading the tail keeps the scroll pinned while deltas stream in.
+    const tail = chats.messages.at(-1)
+    void tail?.content
+    void tail?.reasoning
+    if (scroller) scroller.scrollTop = scroller.scrollHeight
+  })
 </script>
 
 <section class="chat" aria-label="Chat">
   <header class="head">
     <h1>{activeChat?.title ?? 'New chat'}</h1>
-    <span class="chip">{activeChat?.projectId === null || !activeChat ? 'Global' : (activeProject?.name ?? 'Project')}</span>
-    <span class="chip model">{settings.value.provider.model || 'No model'}</span>
+    <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
+    <span class="chip model">{model}</span>
     <span class="spacer"></span>
+    <button
+      type="button"
+      class="icon-btn"
+      aria-label="New chat"
+      title="New chat"
+      onclick={() => void createChat(null)}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M8 3v10M3 8h10" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      class="icon-btn"
+      aria-label="Regenerate answer"
+      title="Regenerate answer"
+      disabled={!activeChat || !hasMessages || chats.streaming}
+      onclick={() => void regenerate()}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M3 8a5 5 0 1 1 1.5 3.6M3 12V8h4" />
+      </svg>
+    </button>
     {#if !ui.rightPanelOpen}
       <button
         type="button"
@@ -30,38 +73,41 @@
     {/if}
   </header>
 
-  <div class="body">
-    <div class="empty">
-      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="2.2" />
-        <circle cx="12" cy="12" r="5.6" />
-        <circle cx="12" cy="12" r="9" />
-      </svg>
-      <p class="title">Ask your files</p>
-      <p class="hint">
-        Add a project, index it, then ask a question. Answers cite the file and line or
-        PDF page they come from.
-      </p>
-    </div>
+  <div class="body" bind:this={scroller}>
+    {#if !hasMessages}
+      <div class="empty">
+        <svg class="mark" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="2.2" />
+          <circle cx="12" cy="12" r="5.6" />
+          <circle cx="12" cy="12" r="9" />
+        </svg>
+        <p class="title">Ask your files</p>
+        <p class="hint">
+          {chats.items.length === 0
+            ? 'Type a question to start a global chat. Answers cite the file and line or PDF page they come from.'
+            : 'Every answer cites the source it came from.'}
+        </p>
+      </div>
+    {:else}
+      {#each chats.messages as message (message.id)}
+        <Message {message} streaming={chats.streaming && message.id === -1} />
+      {/each}
+    {/if}
   </div>
 
-  <footer class="composer">
-    <textarea
-      rows="2"
-      disabled
-      aria-label="Message"
-      placeholder="Chat arrives in M3 — the index comes first."
-    ></textarea>
-  </footer>
+  <Composer />
 </section>
+
+<SourcePreview />
 
 <style>
   .chat {
     display: flex;
-    flex: 1;
     flex-direction: column;
-    min-width: 0;
+    height: 100%;
     min-height: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
     background: var(--surface-0);
   }
   .head {
@@ -69,98 +115,96 @@
     align-items: center;
     gap: var(--sp-2);
     box-sizing: border-box;
-    flex: 0 0 var(--h-tabbar);
+    min-height: var(--h-tabbar);
     padding: 0 var(--sp-2);
     border-bottom: 1px solid var(--border);
   }
-  .head h1 {
+  h1 {
     margin: 0;
     overflow: hidden;
     color: var(--text);
     font-size: var(--fs-md);
-    font-weight: 500;
+    font-weight: 600;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .chip {
     flex: 0 0 auto;
-    padding: var(--sp-0) var(--sp-1);
-    border-radius: var(--r-sm);
+    padding: 1px var(--sp-2);
+    border-radius: var(--r-pill);
     background: var(--surface-2);
     color: var(--muted);
-    font-size: var(--fs-2xs);
-    white-space: nowrap;
+    font-size: var(--fs-xs);
   }
   .chip.model {
-    max-width: 180px;
+    max-width: 12rem;
     overflow: hidden;
+    white-space: nowrap;
     text-overflow: ellipsis;
   }
   .spacer {
     flex: 1;
   }
-  .head svg {
-    width: 16px;
-    height: 16px;
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon-btn:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .icon-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .icon-btn svg {
+    width: 14px;
+    height: 14px;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.2;
+    stroke-width: 1.6;
     stroke-linecap: round;
   }
   .body {
-    display: flex;
     flex: 1;
     min-height: 0;
-    overflow: auto;
+    overflow-y: auto;
+    padding: var(--sp-4) var(--sp-4) 0;
   }
   .empty {
     display: flex;
-    flex: 1;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: var(--sp-2);
-    padding: var(--sp-6);
+    height: 100%;
     color: var(--muted);
     text-align: center;
   }
   .mark {
-    width: 40px;
-    height: 40px;
+    width: 42px;
+    height: 42px;
     fill: none;
     stroke: var(--accent-fg);
-    stroke-width: 1;
-    opacity: 0.7;
+    stroke-width: 1.1;
+    opacity: 0.8;
   }
   .title {
     margin: 0;
     color: var(--text);
-    font-size: var(--fs-lg);
+    font-size: var(--fs-xl);
   }
   .hint {
-    max-width: 42ch;
+    max-width: 34rem;
     margin: 0;
     font-size: var(--fs-sm);
-    line-height: 1.5;
-  }
-  .composer {
-    padding: var(--sp-2);
-    border-top: 1px solid var(--border);
-  }
-  textarea {
-    box-sizing: border-box;
-    width: 100%;
-    min-height: 56px;
-    resize: none;
-    padding: var(--sp-2);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-md);
-    background: var(--surface-1);
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-md);
-  }
-  textarea:disabled {
-    color: var(--disabled);
   }
 </style>
