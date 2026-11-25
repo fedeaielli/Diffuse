@@ -96,6 +96,67 @@ pub struct Db {
     conn: Connection,
 }
 
+pub const SCHEMA_VERSION: i64 = 2;
+
+const CHAT_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS chats (
+    id         INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title      TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS chats_project ON chats(project_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id         INTEGER PRIMARY KEY,
+    chat_id    INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,
+    text       TEXT NOT NULL,
+    citations_json TEXT NOT NULL DEFAULT '[]',
+    citations_validated INTEGER NOT NULL DEFAULT 0,
+    incomplete INTEGER NOT NULL DEFAULT 0,
+    reasoning  TEXT NOT NULL DEFAULT '',
+    tokens_in  INTEGER,
+    tokens_out INTEGER,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, id);
+"#;
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ChatRow {
+    pub id: i64,
+    pub project_id: i64,
+    pub title: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MessageRow {
+    pub id: i64,
+    pub role: String,
+    pub text: String,
+    pub citations: Vec<crate::model::Citation>,
+    pub citations_validated: bool,
+    pub incomplete: bool,
+    pub reasoning: String,
+    pub tokens_in: Option<u64>,
+    pub tokens_out: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewMessage<'a> {
+    pub role: &'a str,
+    pub text: &'a str,
+    pub citations: &'a [crate::model::Citation],
+    pub citations_validated: bool,
+    pub incomplete: bool,
+    pub reasoning: &'a str,
+    pub tokens_in: Option<u64>,
+    pub tokens_out: Option<u64>,
+}
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ProjectRow {
     pub id: i64,
@@ -125,12 +186,14 @@ impl Db {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self { conn })
     }
 
     pub fn in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self { conn })
     }
 
@@ -528,6 +591,224 @@ impl Db {
         )?)
     }
 
+    pub fn create_chat(&self, project_id: i64, title: &str) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO chats(project_id, title) VALUES(?1, ?2)",
+            params![project_id, title],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn chats(&self, project_id: i64) -> Result<Vec<ChatRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, project_id, title, updated_at FROM chats
+             WHERE project_id=?1 ORDER BY updated_at DESC, id DESC",
+        )?;
+        let rows = stmt.query_map(params![project_id], |row| {
+            Ok(ChatRow {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                title: row.get(2)?,
+                updated_at: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn chat(&self, chat_id: i64) -> Result<Option<ChatRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, project_id, title, updated_at FROM chats WHERE id=?1",
+                params![chat_id],
+                |row| {
+                    Ok(ChatRow {
+                        id: row.get(0)?,
+                        project_id: row.get(1)?,
+                        title: row.get(2)?,
+                        updated_at: row.get(3)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Previous user turns, most recent last. Used as retrieval history so
+    /// "e il secondo?" still finds the first answer's sources.
+    pub fn recent_user_texts(&self, chat_id: i64, limit: usize) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT text FROM messages WHERE chat_id=?1 AND role='user'
+             ORDER BY id DESC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![chat_id, limit as i64], |row| row.get(0))?;
+        let mut texts: Vec<String> = rows.collect::<SqlResult<_>>()?;
+        texts.reverse();
+        Ok(texts)
+    }
+
+    pub fn rename_chat(&self, chat_id: i64, title: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE chats SET title=?2, updated_at=unixepoch() WHERE id=?1",
+            params![chat_id, title],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM chats WHERE id=?1", params![chat_id])?;
+        Ok(())
+    }
+
+    pub fn touch_chat(&self, chat_id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE chats SET updated_at=unixepoch() WHERE id=?1",
+            params![chat_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn append_message(&self, chat_id: i64, message: &NewMessage<'_>) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO messages(chat_id, role, text, citations_json, citations_validated,
+                                  incomplete, reasoning, tokens_in, tokens_out)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                chat_id,
+                message.role,
+                message.text,
+                serde_json::to_string(message.citations).unwrap_or_else(|_| "[]".into()),
+                message.citations_validated as i64,
+                message.incomplete as i64,
+                message.reasoning,
+                message.tokens_in,
+                message.tokens_out,
+            ],
+        )?;
+        self.touch_chat(chat_id)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Streaming writes the assistant row once, at the end. A cancelled or
+    /// failed stream is stored with `incomplete=1` instead of disappearing.
+    pub fn finish_message(&self, message_id: i64, message: &NewMessage<'_>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE messages SET text=?2, citations_json=?3, citations_validated=?4,
+                    incomplete=?5, reasoning=?6, tokens_in=?7, tokens_out=?8
+             WHERE id=?1",
+            params![
+                message_id,
+                message.text,
+                serde_json::to_string(message.citations).unwrap_or_else(|_| "[]".into()),
+                message.citations_validated as i64,
+                message.incomplete as i64,
+                message.reasoning,
+                message.tokens_in,
+                message.tokens_out,
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn messages(&self, chat_id: i64) -> Result<Vec<MessageRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, role, text, citations_json, citations_validated, incomplete,
+                    reasoning, tokens_in, tokens_out
+             FROM messages WHERE chat_id=?1 ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![chat_id], |row| {
+            let json: String = row.get(3)?;
+            Ok(MessageRow {
+                id: row.get(0)?,
+                role: row.get(1)?,
+                text: row.get(2)?,
+                citations: serde_json::from_str(&json).unwrap_or_default(),
+                citations_validated: row.get::<_, i64>(4)? != 0,
+                incomplete: row.get::<_, i64>(5)? != 0,
+                reasoning: row.get(6)?,
+                tokens_in: row.get::<_, Option<i64>>(7)?.map(|n| n as u64),
+                tokens_out: row.get::<_, Option<i64>>(8)?.map(|n| n as u64),
+            })
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    /// Last user turn and its id, used by regenerate.
+    pub fn last_user_message(&self, chat_id: i64) -> Result<Option<(i64, String)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, text FROM messages WHERE chat_id=?1 AND role='user'
+                 ORDER BY id DESC LIMIT 1",
+                params![chat_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn delete_messages_after(&self, chat_id: i64, message_id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM messages WHERE chat_id=?1 AND id>?2",
+            params![chat_id, message_id],
+        )?;
+        Ok(())
+    }
+
+    /// Line range of a chunk, for the ±40 line citation window.
+    pub fn chunk_lines(&self, chunk_id: i64) -> Result<Option<(usize, usize)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT start_line, end_line FROM chunks WHERE id=?1",
+                params![chunk_id],
+                |row| {
+                    let start: Option<i64> = row.get(0)?;
+                    let end: Option<i64> = row.get(1)?;
+                    Ok(start.zip(end).map(|(s, e)| (s as usize, e as usize)))
+                },
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn neighbours(&self, file_id: i64, ordinal: usize, span: usize) -> Result<Vec<crate::model::ChunkRow>> {
+        let low = ordinal.saturating_sub(span) as i64;
+        let high = (ordinal + span) as i64;
+        let mut stmt = self.conn.prepare(
+            "SELECT c.id, c.file_id, f.rel_path, c.ordinal, c.text,
+                    c.page_start, c.page_end, c.locator_kind, c.locator_start, c.locator_end
+             FROM chunks c JOIN files f ON f.id=c.file_id
+             WHERE c.file_id=?1 AND c.ordinal BETWEEN ?2 AND ?3
+             ORDER BY c.ordinal",
+        )?;
+        let rows = stmt.query_map(params![file_id, low, high], |row| {
+            let page_start: Option<i64> = row.get(5)?;
+            let page_end: Option<i64> = row.get(6)?;
+            let loc_start: Option<i64> = row.get(8)?;
+            let loc_end: Option<i64> = row.get(9)?;
+            let kind = LocatorKind::parse(&row.get::<_, String>(7)?);
+            let locator = kind.label(
+                page_start.map(|n| n as usize),
+                page_end.map(|n| n as usize),
+                None,
+                None,
+                loc_start.map(|n| n as usize),
+                loc_end.map(|n| n as usize),
+            );
+            Ok(crate::model::ChunkRow {
+                id: row.get(0)?,
+                file_id: row.get(1)?,
+                rel_path: row.get(2)?,
+                ordinal: row.get(3)?,
+                text: row.get(4)?,
+                page_start: page_start.map(|n| n as usize),
+                page_end: page_end.map(|n| n as usize),
+                locator,
+            })
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
     pub fn projects(&self) -> Result<Vec<ProjectRow>> {
         let mut stmt = self
             .conn
@@ -561,6 +842,17 @@ impl Db {
     }
 }
 
+/// Sequential migrations keyed by `PRAGMA user_version`. The base schema is
+/// idempotent (`CREATE IF NOT EXISTS`), so v1 is whatever the base created.
+fn migrate(conn: &Connection) -> Result<()> {
+    let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version < 2 {
+        conn.execute_batch(CHAT_SCHEMA)?;
+        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -588,5 +880,126 @@ mod tests {
         assert_eq!(db.fts_search("fattur*", 10).unwrap().len(), 1);
         db.clear_content(f).unwrap();
         assert!(db.fts_search("fattur*", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn migration_keeps_rows_and_is_idempotent() {
+        let dir = std::env::temp_dir().join("cairn-migrate-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cairn.db");
+        let _ = std::fs::remove_file(&path);
+        {
+            let db = Db::open(&path).unwrap();
+            let project = db.ensure_project(&dir).unwrap();
+            let chat = db.create_chat(project, "prima domanda").unwrap();
+            db.append_message(
+                chat,
+                &NewMessage {
+                    role: "user",
+                    text: "ciao",
+                    citations: &[],
+                    citations_validated: false,
+                    incomplete: false,
+                    reasoning: "",
+                    tokens_in: None,
+                    tokens_out: None,
+                },
+            )
+            .unwrap();
+        }
+        // Simulate a database written before the chat migration.
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("DROP TABLE messages; DROP TABLE chats; PRAGMA user_version=0;")
+                .unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        let version: i64 = db
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        // The old chat rows are gone because the tables were dropped, but the
+        // project survived and the new schema is usable.
+        let project = db.projects().unwrap()[0].id;
+        let chat = db.create_chat(project, "dopo").unwrap();
+        db.rename_chat(chat, "rinominata").unwrap();
+        assert_eq!(db.chats(project).unwrap()[0].title, "rinominata");
+        assert!(db.messages(chat).unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn chat_messages_roundtrip_with_citations() {
+        let db = Db::in_memory().unwrap();
+        let project = db.ensure_project(&std::env::temp_dir()).unwrap();
+        let chat = db.create_chat(project, "t").unwrap();
+        assert_eq!(db.chat(chat).unwrap().unwrap().title, "t");
+        let citation = crate::model::Citation {
+            number: 1,
+            chunk_id: 7,
+            rel_path: "a.md".into(),
+            locator: "L3".into(),
+            preview: "testo".into(),
+        };
+        let id = db
+            .append_message(
+                chat,
+                &NewMessage {
+                    role: "assistant",
+                    text: "risposta [1]",
+                    citations: &[citation],
+                    citations_validated: true,
+                    incomplete: true,
+                    reasoning: "pensiero",
+                    tokens_in: Some(300),
+                    tokens_out: Some(12),
+                },
+            )
+            .unwrap();
+        let rows = db.messages(chat).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].citations[0].chunk_id, 7);
+        assert!(rows[0].citations_validated);
+        assert!(rows[0].incomplete);
+        assert_eq!(rows[0].tokens_in, Some(300));
+        db.finish_message(
+            id,
+            &NewMessage {
+                role: "assistant",
+                text: "finito",
+                citations: &[],
+                citations_validated: false,
+                incomplete: false,
+                reasoning: "",
+                tokens_in: None,
+                tokens_out: Some(20),
+            },
+        )
+        .unwrap();
+        assert_eq!(db.messages(chat).unwrap()[0].text, "finito");
+        assert_eq!(db.last_user_message(chat).unwrap(), None);
+        // Retrieval history keeps the last user turns in chronological order.
+        for text in ["prima", "seconda"] {
+            db.append_message(
+                chat,
+                &NewMessage {
+                    role: "user",
+                    text,
+                    citations: &[],
+                    citations_validated: false,
+                    incomplete: false,
+                    reasoning: "",
+                    tokens_in: None,
+                    tokens_out: None,
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(db.recent_user_texts(chat, 1).unwrap(), vec!["seconda"]);
+        assert_eq!(db.recent_user_texts(chat, 5).unwrap(), vec!["prima", "seconda"]);
+        assert_eq!(db.last_user_message(chat).unwrap().unwrap().1, "seconda");
+        db.delete_chat(chat).unwrap();
+        assert!(db.chats(project).unwrap().is_empty());
     }
 }

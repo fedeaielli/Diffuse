@@ -8,7 +8,7 @@
   import StatusBar from './lib/components/StatusBar.svelte'
   import SettingsModal from './lib/components/SettingsModal.svelte'
   import { ui, applyTheme, type Theme } from './lib/stores/ui.svelte'
-  import { app, initApp } from './lib/stores/app.svelte'
+  import { newChat, initApp } from './lib/stores/app.svelte'
   import { settings, loadSettings } from './lib/stores/settings.svelte'
 
   $effect(() => applyTheme(ui.theme, ui.accent))
@@ -33,7 +33,7 @@
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
       e.preventDefault()
-      app.messages = []
+      newChat()
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ',') {
       e.preventDefault()

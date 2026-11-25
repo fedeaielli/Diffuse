@@ -16,7 +16,7 @@ pub mod retrieve;
 pub mod settings;
 
 pub use chunk::Chunker;
-pub use db::{Db, FileView, ProjectRow};
+pub use db::{ChatRow, Db, FileView, MessageRow, NewMessage, ProjectRow};
 #[cfg(feature = "candle-ref")]
 pub use embed::CandleEmbedder;
 pub use embed::{Embedder, FakeEmbedder, OnnxEmbedder};

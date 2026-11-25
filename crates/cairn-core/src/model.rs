@@ -188,3 +188,14 @@ pub struct ChunkRow {
     pub page_end: Option<usize>,
     pub locator: String,
 }
+
+/// A validated source marker. Shared by the UI, the DB (`citations_json`) and
+/// the chat layer so a citation never loses its chunk id on the way to disk.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Citation {
+    pub number: usize,
+    pub chunk_id: i64,
+    pub rel_path: String,
+    pub locator: String,
+    pub preview: String,
+}

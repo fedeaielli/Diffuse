@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.0 — M5/M6: chat persistente, rigenera
+
+### Aggiunto
+
+- Migrazione `PRAGMA user_version = 2`: `chats` e `messages`, FK a cascata su
+  progetto e chat, indice su `updated_at`. Le migrazioni v1 restano intatte.
+- `citations_json` conserva `chunk_id` oltre a numero, path, locator e anteprima.
+- Il turno viene scritto prima della risposta: la riga assistant nasce vuota con
+  `incomplete = 1` e si completa a stream finito. Stop ed errori lasciano un
+  turno incompleto visibile invece di sparire.
+- Comandi `list_chats`, `chat_messages`, `chat_rename`, `chat_delete`,
+  `chat_regenerate`; `chat_stream` accetta `chat_id` e crea la chat al primo
+  messaggio, emettendo `chat://started` subito.
+- Token reali per turno (`tokens_in` dal provider, `tokens_out` dal tokenizer).
+- Storia di retrieval: ultimi 3 turni utente, così "e il secondo?" usa la
+  domanda precedente.
+- Sidebar con chat reali, titolo modificabile, elimina con conferma, Rigenera
+  sull'ultima risposta, badge "risposta incompleta" e conteggio token.
+
+### Verificato
+
+- `cargo test --workspace`: 37 test core; `src-tauri`: 7 test.
+- Migrazione su un DB reale preesistente: `user_version` 0 → 2, tabelle create,
+  nessuna riga di indice toccata.
+- `npm run check`: 0 errori; `npm run build`: 148 moduli (117,75 kB JS).
+
+### Non verificato
+
+- Invio e Rigenera cliccati nella finestra: serve il modello ONNX (~470 MB, non
+  scaricato) e un provider; la persistenza è coperta dai test DB.
+
 ## 0.1.0 — M2: settings, provider, contesto
 
 ### Aggiunto

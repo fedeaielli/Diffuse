@@ -5,7 +5,13 @@ export const hasTauri = '__TAURI_INTERNALS__' in window
 
 export type Project = { id: number; path: string; name: string }
 export type FileView = { rel_path: string; status: string; kind: string; error: string | null; chunks: number }
-export type Citation = { number: number; rel_path: string; locator: string; preview: string }
+export type Citation = {
+  number: number
+  chunk_id: number
+  rel_path: string
+  locator: string
+  preview: string
+}
 export type AskResult = { text: string; citations: Citation[] }
 export type IndexStats = {
   cancelled: boolean
@@ -25,27 +31,39 @@ export type Budget = {
   context: number
   max_out: number
 }
-export type ChatDone = {
-  text: string
-  citations: Citation[]
-  citations_validated: boolean
-  truncated: boolean
-  prompt_tokens: number | null
-  warning: string | null
-}
-export type Message = {
+export type ChatRow = { id: number; project_id: number; title: string; updated_at: number }
+export type MessageRow = {
+  id: number
   role: 'user' | 'assistant'
   text: string
   citations: Citation[]
   citations_validated: boolean
+  incomplete: boolean
   reasoning: string
-  status: string
+  tokens_in: number | null
+  tokens_out: number | null
+}
+/** A row being streamed has no id yet; 0 marks it as not persisted. */
+export type Message = MessageRow & { status: string }
+export type ChatDone = {
+  chat_id: number
+  message_id: number
+  text: string
+  citations: Citation[]
+  citations_validated: boolean
+  incomplete: boolean
+  truncated: boolean
+  prompt_tokens: number | null
+  completion_tokens: number | null
+  warning: string | null
 }
 
 export const app = $state({
   projects: [] as Project[],
   projectId: null as number | null,
   files: [] as FileView[],
+  chats: [] as ChatRow[],
+  chatId: null as number | null,
   messages: [] as Message[],
   indexing: false,
   stats: null as IndexStats | null,
@@ -67,6 +85,22 @@ if (!hasTauri) {
     { rel_path: 'guida-rag.md', status: 'indexed', kind: 'markdown', error: null, chunks: 3 },
     { rel_path: 'src/invoice.rs', status: 'indexed', kind: 'text', error: null, chunks: 2 },
   ]
+  app.chats = [{ id: 1, project_id: 1, title: 'Notes on invoicing', updated_at: 0 }]
+}
+
+function emptyMessage(role: 'user' | 'assistant', text = '', status = ''): Message {
+  return {
+    id: 0,
+    role,
+    text,
+    citations: [],
+    citations_validated: false,
+    incomplete: false,
+    reasoning: '',
+    tokens_in: null,
+    tokens_out: null,
+    status,
+  }
 }
 
 export async function loadProjects() {
@@ -89,13 +123,51 @@ export async function openCitation(cite: Citation) {
   await invoke('open_path', { projectId: app.projectId, relPath: cite.rel_path })
 }
 
+export async function loadChats() {
+  if (!hasTauri || app.projectId === null) {
+    app.chats = []
+    return
+  }
+  app.chats = await invoke<ChatRow[]>('list_chats', { projectId: app.projectId })
+}
+
+export async function openChat(id: number) {
+  app.chatId = id
+  if (!hasTauri) return
+  const rows = await invoke<MessageRow[]>('chat_messages', { chatId: id })
+  app.messages = rows.map((row) => ({ ...row, status: '' }))
+}
+
+export function newChat() {
+  app.chatId = null
+  app.messages = []
+  app.warning = ''
+  app.error = ''
+}
+
+export async function renameChat(title: string) {
+  if (!hasTauri || app.chatId === null) return
+  await invoke('chat_rename', { chatId: app.chatId, title })
+  await loadChats()
+}
+
+export async function deleteChat(id: number) {
+  if (!hasTauri) return
+  await invoke('chat_delete', { chatId: id })
+  if (app.chatId === id) newChat()
+  await loadChats()
+}
+
 export async function selectProject(id: number | null) {
   app.projectId = id
   app.messages = []
+  app.chatId = null
   if (id === null || !hasTauri) {
     app.files = []
+    app.chats = []
     return
   }
+  await loadChats()
   app.files = await invoke<FileView[]>('list_files', { projectId: id })
   const chunks = app.files.reduce((n, f) => n + f.chunks, 0)
   app.stats = {
@@ -129,8 +201,8 @@ export async function cancelIndex() {
 
 export async function ask(question: string) {
   if (app.projectId === null) return
-  app.messages.push({ role: 'user', text: question, citations: [], citations_validated: false, reasoning: '', status: '' })
-  app.messages.push({ role: 'assistant', text: '', citations: [], citations_validated: false, reasoning: '', status: 'loading model' })
+  app.messages.push(emptyMessage('user', question))
+  app.messages.push(emptyMessage('assistant', '', 'loading model'))
   if (!hasTauri) {
     app.messages[app.messages.length - 1].text = 'Preview only: start with `npm run tauri dev`.'
     return
@@ -138,11 +210,45 @@ export async function ask(question: string) {
   app.streaming = true
   app.error = ''
   app.warning = ''
+  const chatId = app.chatId
   try {
-    await invoke('chat_stream', { projectId: app.projectId, question })
+    // The backend creates the chat on the first message and returns its id.
+    app.chatId = await invoke<number>('chat_stream', { projectId: app.projectId, chatId, question })
+    await loadChats()
   } catch (e) {
     app.error = String(e)
     app.streaming = false
+    // Keep whatever the backend managed to store (an incomplete turn).
+    if (app.chatId !== null) await openChat(app.chatId)
+  }
+}
+
+export async function regenerate() {
+  if (!hasTauri || app.chatId === null || app.streaming) return
+  app.streaming = true
+  app.error = ''
+  app.warning = ''
+  const chatId = app.chatId
+  // Drop the old answer locally as well, or the incoming tokens append to it.
+  let lastUser = -1
+  for (let i = app.messages.length - 1; i >= 0; i--) {
+    if (app.messages[i].role === 'user') {
+      lastUser = i
+      break
+    }
+  }
+  if (lastUser >= 0) {
+    app.messages = app.messages.slice(0, lastUser + 1)
+    app.messages.push(emptyMessage('assistant', '', 'loading model'))
+  }
+  try {
+    await invoke('chat_regenerate', { chatId })
+    await openChat(chatId)
+    await loadChats()
+  } catch (e) {
+    app.error = String(e)
+    app.streaming = false
+    await openChat(chatId)
   }
 }
 
@@ -181,16 +287,19 @@ export async function initApp() {
   await listen<Budget>('chat://budget', (event) => {
     app.budget = event.payload
   })
+  await listen<number>('chat://started', (event) => {
+    app.chatId = event.payload
+    if (app.projectId !== null) void loadChats()
+  })
   await listen<ChatDone>('chat://done', (event) => {
-    const last = app.messages.at(-1)
-    if (last?.role === 'assistant') {
-      last.text = event.payload.text
-      last.citations = event.payload.citations
-      last.citations_validated = event.payload.citations_validated
-      last.status = '' 
-    }
-    app.warning = event.payload.warning ?? ''
+    const payload = event.payload
+    app.chatId = payload.chat_id
+    app.warning = payload.warning ?? ''
     app.streaming = false
+    // The DB is the source of truth: take ids, token counts and the
+    // incomplete flag from it instead of patching the streamed row.
+    void openChat(payload.chat_id)
+    if (app.projectId !== null) void loadChats()
   })
   await loadProjects()
 }

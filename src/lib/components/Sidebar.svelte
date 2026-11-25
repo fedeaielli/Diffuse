@@ -1,7 +1,16 @@
 <script lang="ts">
   import { ui } from '../stores/ui.svelte'
-  import { app, addProject, selectProject } from '../stores/app.svelte'
+  import { app, addProject, newChat, openChat, selectProject } from '../stores/app.svelte'
   import { tip } from '../utils/tooltip'
+
+  function when(seconds: number) {
+    if (!seconds) return ''
+    const date = new Date(seconds * 1000)
+    const today = new Date().toDateString() === date.toDateString()
+    return today
+      ? date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+      : date.toLocaleDateString(undefined, { day: '2-digit', month: 'short' })
+  }
 </script>
 
 <aside class="panel">
@@ -11,7 +20,7 @@
     </span>
     <div class="actions">
       {#if ui.activeView === 'chats'}
-        <button class="icon-btn" use:tip={'New chat'} aria-label="New chat" onclick={() => (app.messages = [])}>+</button>
+        <button class="icon-btn" use:tip={'New chat'} aria-label="New chat" onclick={newChat}>+</button>
       {:else if ui.activeView === 'projects'}
         <button class="icon-btn" use:tip={'Add project'} aria-label="Add project" onclick={() => void addProject()}>+</button>
       {:else}
@@ -22,11 +31,19 @@
   </div>
   <div class="scroll">
     {#if ui.activeView === 'chats'}
-      <p class="group">Today</p>
-      <button class="row active"><span>Notes on invoicing</span><small>2 min ago</small></button>
-      <button class="row"><span>RAG context for small models</span><small>1 h ago</small></button>
-      <p class="group">Previous 7 days</p>
-      <button class="row"><span>Where is the webhook config?</span><small>3 d ago</small></button>
+      {#each app.chats as chat (chat.id)}
+        <button
+          class="row"
+          class:active={app.chatId === chat.id}
+          onclick={() => void openChat(chat.id)}
+        >
+          <span>{chat.title}</span>
+          <small>{when(chat.updated_at)}</small>
+        </button>
+      {/each}
+      {#if app.chats.length === 0}
+        <p class="empty">No conversations yet. Ask a question to start one.</p>
+      {/if}
     {:else if ui.activeView === 'projects'}
       {#each app.projects as project (project.id)}
         <button

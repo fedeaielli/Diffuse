@@ -1,6 +1,6 @@
 use cairn_core::{
-    Chunker, Db, FileView, IndexEvent, IndexStats, OnnxEmbedder, ProjectRow, RetrievalHit,
-    RetrievalOptions, Settings, MAX_CHUNK_TOKENS,
+    ChatRow, Chunker, Citation, Db, FileView, IndexEvent, IndexStats, MessageRow, NewMessage,
+    OnnxEmbedder, ProjectRow, RetrievalHit, RetrievalOptions, Settings, MAX_CHUNK_TOKENS,
 };
 use serde::Serialize;
 use std::fs;
@@ -377,14 +377,6 @@ fn cancel_index() {
 }
 
 #[derive(Debug, Clone, Serialize)]
-pub struct Citation {
-    pub number: usize,
-    pub rel_path: String,
-    pub locator: String,
-    pub preview: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
 pub struct AskResult {
     pub text: String,
     pub citations: Vec<Citation>,
@@ -395,6 +387,7 @@ fn citations(hits: &[RetrievalHit]) -> Vec<Citation> {
         .enumerate()
         .map(|(i, h)| Citation {
             number: i + 1,
+            chunk_id: h.chunk.id,
             rel_path: h.chunk.rel_path.clone(),
             locator: h.chunk.locator.clone(),
             preview: h.chunk.text.chars().take(600).collect(),
@@ -461,11 +454,15 @@ fn prompt_warning(actual: u64, expected: u64) -> Option<String> {
 
 #[derive(Debug, Clone, Serialize)]
 struct ChatDone {
+    chat_id: i64,
+    message_id: i64,
     text: String,
     citations: Vec<Citation>,
     citations_validated: bool,
+    incomplete: bool,
     truncated: bool,
     prompt_tokens: Option<u64>,
+    completion_tokens: Option<u64>,
     warning: Option<String>,
 }
 
@@ -474,108 +471,287 @@ fn cancel_chat() {
     CANCEL_CHAT.store(true, Ordering::Relaxed);
 }
 
-#[tauri::command]
-async fn chat_stream(app: AppHandle, project_id: i64, question: String) -> Result<(), String> {
-    let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _ = app.emit("chat://status", "loading model");
-        let database = db(&app)?;
-        let embedder = holder.get()?;
-        let _ = app.emit("chat://status", "retrieving");
-        let settings = load_settings(&app);
-        let hits = cairn_core::retrieve(
-            &database,
-            embedder.as_ref(),
-            project_id,
-            &question,
-            &retrieval_options(&settings),
-        )
+#[cfg(test)]
+mod chat_title_tests {
+    use super::chat_title;
+
+    #[test]
+    fn chat_title_is_short_and_single_line() {
+        assert_eq!(chat_title("  e il secondo?\nseconda riga"), "e il secondo?");
+        assert_eq!(chat_title("   "), "New chat");
+        let long = "parola ".repeat(20);
+        let title = chat_title(&long);
+        assert!(title.chars().count() <= 60);
+        assert!(!title.ends_with(' '));
+        assert!(long.starts_with(&title));
+    }
+}
+
+/// First line of the question, cut on a word boundary. A chat is named after
+/// the question that created it; the user can rename it afterwards.
+fn chat_title(question: &str) -> String {
+    let line = question.lines().next().unwrap_or("").trim();
+    if line.chars().count() <= 60 {
+        return if line.is_empty() { "New chat".into() } else { line.into() };
+    }
+    let mut title: String = line.chars().take(60).collect();
+    if let Some(cut) = title.rfind(' ') {
+        title.truncate(cut);
+    }
+    title
+}
+
+/// One question end to end: retrieve, allocate, stream, persist. Both send and
+/// regenerate go through here, so the stored turn always matches what the UI
+/// showed. The assistant row is written empty up front: a failed or cancelled
+/// stream leaves an `incomplete` turn instead of losing it.
+fn run_chat(
+    app: &AppHandle,
+    project_id: i64,
+    chat_id: Option<i64>,
+    question: String,
+    append_user: bool,
+) -> Result<i64, String> {
+    let database = db(app)?;
+    let chat_id = match chat_id {
+        Some(id) => id,
+        None => database
+            .create_chat(project_id, &chat_title(&question))
+            .map_err(|e| e.to_string())?,
+    };
+    // The id reaches the UI before the slow part: even a failed first
+    // question must show up in the sidebar as an incomplete chat.
+    let _ = app.emit("chat://started", chat_id);
+    let mut history = database
+        .recent_user_texts(chat_id, 3)
         .map_err(|e| e.to_string())?;
-        let chunker = chunker(&model_dir(&app))?;
-        let chat = chat_options(&settings);
-        let budget = cairn_core::chat::source_budget(
-            chunker.tokenizer(),
-            settings.effective_context(),
-            settings.effective_max_out(),
-            &chat.system,
-        );
-        let retrieved = hits.len();
-        let (hits, used) = cairn_core::chat::allocate(hits, chunker.tokenizer(), &question, budget);
-        let _ = app.emit(
-            "chat://budget",
-            serde_json::json!({
-                "used": used,
-                "budget": budget,
-                "chunks": hits.len(),
-                "dropped": retrieved - hits.len(),
-                "context": settings.effective_context(),
-                "max_out": settings.effective_max_out(),
-            }),
-        );
-        CANCEL_CHAT.store(false, Ordering::Relaxed);
-        let (text, used_numbers, validated, truncated, prompt_tokens) = if hits.is_empty() {
-            (
-                "Non ho trovato nulla nei documenti indicizzati.".to_string(),
-                Vec::new(),
-                false,
-                false,
-                None,
-            )
-        } else if let Some(provider) = provider(&app) {
-            let emitter = app.clone();
-            let thinking = app.clone();
-            let result = cairn_core::chat::stream(
-                &provider,
-                &question,
-                &hits,
-                &chat,
-                |delta| {
-                    let _ = emitter.emit("chat://token", delta);
+    if !append_user {
+        // Regenerate: the last stored user turn is the current question.
+        history.pop();
+    }
+    if append_user {
+        database
+            .append_message(
+                chat_id,
+                &NewMessage {
+                    role: "user",
+                    text: &question,
+                    citations: &[],
+                    citations_validated: false,
+                    incomplete: false,
+                    reasoning: "",
+                    tokens_in: None,
+                    tokens_out: None,
                 },
-                |delta| {
-                    let _ = thinking.emit("chat://reasoning", delta);
-                },
-                || CANCEL_CHAT.load(Ordering::Relaxed),
             )
             .map_err(|e| e.to_string())?;
-            let _ = app.emit("chat://reasoning_done", result.reasoning.len());
-            (
-                result.text,
-                result.citations,
-                result.citations_validated,
-                result.truncated,
-                result.prompt_tokens,
-            )
-        } else {
-            let text = format!(
-                "Sources only (no provider configured):\n\n{}",
-                cairn_core::chat::build_context(&hits)
-            );
-            let _ = app.emit("chat://token", text.as_str());
-            (text, Vec::new(), false, false, None)
-        };
-        let expected = cairn_core::chat::estimate_prompt_tokens(chunker.tokenizer(), &question, &hits);
-        let warning = prompt_tokens.and_then(|actual| prompt_warning(actual, expected));
-        let all = citations(&hits);
-        let used: Vec<Citation> = all
-            .into_iter()
-            .filter(|c| used_numbers.contains(&c.number))
-            .collect();
-        let _ = app.emit(
-            "chat://done",
-            ChatDone {
-                text,
-                citations: used,
-                citations_validated: validated,
-                truncated,
-                prompt_tokens,
-                warning,
+    }
+    let message_id = database
+        .append_message(
+            chat_id,
+            &NewMessage {
+                role: "assistant",
+                text: "",
+                citations: &[],
+                citations_validated: false,
+                incomplete: true,
+                reasoning: "",
+                tokens_in: None,
+                tokens_out: None,
             },
+        )
+        .map_err(|e| e.to_string())?;
+
+    let _ = app.emit("chat://status", "loading model");
+    let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
+    let embedder = holder.get()?;
+    let _ = app.emit("chat://status", "retrieving");
+    let settings = load_settings(app);
+    let mut options = retrieval_options(&settings);
+    options.history = history;
+    let hits = cairn_core::retrieve(
+        &database,
+        embedder.as_ref(),
+        project_id,
+        &question,
+        &options,
+    )
+    .map_err(|e| e.to_string())?;
+    let chunker = chunker(&model_dir(app))?;
+    let chat = chat_options(&settings);
+    let budget = cairn_core::chat::source_budget(
+        chunker.tokenizer(),
+        settings.effective_context(),
+        settings.effective_max_out(),
+        &chat.system,
+    );
+    let retrieved = hits.len();
+    let (hits, used) = cairn_core::chat::allocate(hits, chunker.tokenizer(), &question, budget);
+    let _ = app.emit(
+        "chat://budget",
+        serde_json::json!({
+            "used": used,
+            "budget": budget,
+            "chunks": hits.len(),
+            "dropped": retrieved - hits.len(),
+            "context": settings.effective_context(),
+            "max_out": settings.effective_max_out(),
+        }),
+    );
+    CANCEL_CHAT.store(false, Ordering::Relaxed);
+    let (text, used_numbers, validated, truncated, prompt_tokens, reasoning) = if hits.is_empty() {
+        (
+            "Non ho trovato nulla nei documenti indicizzati.".to_string(),
+            Vec::new(),
+            false,
+            false,
+            None,
+            String::new(),
+        )
+    } else if let Some(provider) = provider(app) {
+        let emitter = app.clone();
+        let thinking = app.clone();
+        let result = cairn_core::chat::stream(
+            &provider,
+            &question,
+            &hits,
+            &chat,
+            |delta| {
+                let _ = emitter.emit("chat://token", delta);
+            },
+            |delta| {
+                let _ = thinking.emit("chat://reasoning", delta);
+            },
+            || CANCEL_CHAT.load(Ordering::Relaxed),
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = app.emit("chat://reasoning_done", result.reasoning.len());
+        (
+            result.text,
+            result.citations,
+            result.citations_validated,
+            result.truncated,
+            result.prompt_tokens,
+            result.reasoning,
+        )
+    } else {
+        let text = format!(
+            "Sources only (no provider configured):\n\n{}",
+            cairn_core::chat::build_context(&hits)
         );
-        Ok::<(), String>(())
+        let _ = app.emit("chat://token", text.as_str());
+        (text, Vec::new(), false, false, None, String::new())
+    };
+    let cancelled = CANCEL_CHAT.load(Ordering::Relaxed);
+    let incomplete = truncated || cancelled;
+    let expected = cairn_core::chat::estimate_prompt_tokens(chunker.tokenizer(), &question, &hits);
+    let warning = prompt_tokens.and_then(|actual| prompt_warning(actual, expected));
+    let all = citations(&hits);
+    let used: Vec<Citation> = all
+        .into_iter()
+        .filter(|c| used_numbers.contains(&c.number))
+        .collect();
+    let completion_tokens = cairn_core::chat::count_tokens(chunker.tokenizer(), &text) as u64;
+    database
+        .finish_message(
+            message_id,
+            &NewMessage {
+                role: "assistant",
+                text: &text,
+                citations: &used,
+                citations_validated: validated,
+                incomplete,
+                reasoning: &reasoning,
+                tokens_in: prompt_tokens,
+                tokens_out: Some(completion_tokens),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit(
+        "chat://done",
+        ChatDone {
+            chat_id,
+            message_id,
+            text,
+            citations: used,
+            citations_validated: validated,
+            incomplete,
+            truncated,
+            prompt_tokens,
+            completion_tokens: Some(completion_tokens),
+            warning,
+        },
+    );
+    Ok(chat_id)
+}
+
+#[tauri::command]
+async fn chat_stream(
+    app: AppHandle,
+    project_id: i64,
+    chat_id: Option<i64>,
+    question: String,
+) -> Result<i64, String> {
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_chat(&handle, project_id, chat_id, question, true)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn chat_regenerate(app: AppHandle, chat_id: i64) -> Result<(), String> {
+    let database = db(&app)?;
+    let chat = database
+        .chat(chat_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "chat not found".to_string())?;
+    let (user_id, question) = database
+        .last_user_message(chat_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "nothing to regenerate".to_string())?;
+    database
+        .delete_messages_after(chat_id, user_id)
+        .map_err(|e| e.to_string())?;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        run_chat(&handle, chat.project_id, Some(chat_id), question, false).map(|_| ())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn list_chats(app: AppHandle, project_id: i64) -> Result<Vec<ChatRow>, String> {
+    db(&app)?
+        .chats(project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn chat_messages(app: AppHandle, chat_id: i64) -> Result<Vec<MessageRow>, String> {
+    db(&app)?
+        .messages(chat_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn chat_rename(app: AppHandle, chat_id: i64, title: String) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err("title is empty".into());
+    }
+    db(&app)?
+        .rename_chat(chat_id, title)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn chat_delete(app: AppHandle, chat_id: i64) -> Result<(), String> {
+    db(&app)?
+        .delete_chat(chat_id)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -874,7 +1050,12 @@ pub fn run() {
             open_path,
             ask,
             chat_stream,
+            chat_regenerate,
             cancel_chat,
+            list_chats,
+            chat_messages,
+            chat_rename,
+            chat_delete,
             settings_get,
             settings_set,
             secret_has,
