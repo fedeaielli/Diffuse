@@ -25,7 +25,7 @@
     id?: string
     ariaLabelledby?: string
     disabled?: boolean
-    onchange?: () => void
+    onchange?: (value: T) => void
   } = $props()
 
   let open = $state(false)
@@ -70,7 +70,7 @@
     open = false
     if (!next || next.value === value) return
     value = next.value
-    onchange?.()
+    onchange?.(next.value)
   }
 
   function onKeydown(event: KeyboardEvent) {

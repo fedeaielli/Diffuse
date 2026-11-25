@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { pushToast } from '../stores/toasts.svelte'
+  import Select from './Select.svelte'
 
   interface LogFile {
     name: string
@@ -15,6 +16,16 @@
   let query = $state('')
   let severity = $state('all')
   let busy = $state(false)
+
+  const SEVERITIES: { value: string; label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'warn', label: 'Warnings and errors' },
+    { value: 'error', label: 'Errors only' },
+  ]
+
+  const fileOptions = $derived(
+    files.map((file) => ({ value: file.name, label: `${file.name} · ${format(file.bytes)}` })),
+  )
 
   const filtered = $derived(
     text
@@ -64,20 +75,18 @@
   onMount(() => void refresh())
 </script>
 
-<div class="group">
+<section class="section">
   <h3>Log files</h3>
+  <div class="field">
+    <span id="log-file-label">File</span>
+    <Select
+      ariaLabelledby="log-file-label"
+      bind:value={selected}
+      options={fileOptions}
+      onchange={() => void load()}
+    />
+  </div>
   <div class="row">
-    <label class="field">
-      <span>File</span>
-      <select
-        bind:value={selected}
-        onchange={() => void load()}
-      >
-        {#each files as file (file.name)}
-          <option value={file.name}>{file.name} · {format(file.bytes)}</option>
-        {/each}
-      </select>
-    </label>
     <button type="button" class="btn" disabled={busy} onclick={() => void refresh()}>
       Refresh
     </button>
@@ -86,25 +95,23 @@
   <p class="note">
     Last 500 lines. Keys are redacted; file contents and prompts are never logged.
   </p>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Filter</h3>
-  <div class="row">
-    <label class="field">
-      <span>Search</span>
-      <input bind:value={query} placeholder="text" spellcheck="false" />
-    </label>
-    <label class="field">
-      <span>Severity</span>
-      <select bind:value={severity}>
-        <option value="all">All</option>
-        <option value="warn">Warnings and errors</option>
-        <option value="error">Errors only</option>
-      </select>
-    </label>
+  <label class="field">
+    <span>Search</span>
+    <input bind:value={query} placeholder="text" spellcheck="false" />
+  </label>
+  <div class="field">
+    <span id="log-severity-label">Severity</span>
+    <Select
+      ariaLabelledby="log-severity-label"
+      bind:value={severity}
+      options={SEVERITIES}
+    />
   </div>
-</div>
+</section>
 
 {#if files.length === 0}
   <p class="note">No log files yet: the app writes one when it starts.</p>
@@ -113,35 +120,47 @@
 {/if}
 
 <style>
-  .group + .group {
-    margin-top: var(--sp-4);
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    width: 100%;
   }
-  h3 {
-    margin: 0 0 var(--sp-2);
+  .section > h3 {
+    margin: 0;
     color: var(--accent-fg);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
+  .section + .section {
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--divider);
+  }
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    justify-content: flex-end;
     gap: var(--sp-2);
   }
   .field {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: var(--sp-05);
-    min-width: 10rem;
-    color: var(--muted);
-    font-size: var(--fs-xs);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-4);
+    min-height: 32px;
+    --select-max: 340px;
   }
-  input,
-  select {
+  .field > span:first-child {
+    color: var(--muted);
+  }
+  .field > :last-child {
+    justify-self: end;
+  }
+  input {
     box-sizing: border-box;
+    width: min(340px, 100%);
     height: 32px;
     padding: 0 var(--sp-2);
     border: 1px solid var(--border-strong);
@@ -151,8 +170,7 @@
     font: inherit;
     font-size: var(--fs-sm);
   }
-  input:focus-visible,
-  select:focus-visible {
+  input:focus-visible {
     outline: var(--focus-ring);
     outline-offset: 1px;
   }

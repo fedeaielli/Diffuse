@@ -11,6 +11,7 @@
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { openPreview, openSettings, toggleRightPanel } from '../stores/ui.svelte'
   import { budgetOf } from '../utils/config'
+  import Select from './Select.svelte'
 
   const activeProject = $derived(getActiveProject())
   const provider = $derived(settings.value.provider)
@@ -33,11 +34,16 @@
   const cited = $derived(new Set(chats.citations.map((citation) => citation.chunkId)))
 
   const PROFILES = [
-    { id: 'compact', label: 'Compact' },
-    { id: 'standard', label: 'Standard' },
-    { id: 'roomy', label: 'Roomy' },
-    { id: 'custom', label: 'Custom' },
+    { value: 'compact', label: 'Compact' },
+    { value: 'standard', label: 'Standard' },
+    { value: 'roomy', label: 'Roomy' },
+    { value: 'custom', label: 'Custom' },
   ]
+  const TOP_K = [1, 2, 3, 4, 5, 6, 8, 10, 12].map((count) => ({
+    value: String(count),
+    label: String(count),
+  }))
+  const SOURCES = $derived([{ value: '', label: `Profile (${budget.topK})` }, ...TOP_K])
 
   function save() {
     saveSettingsSoon()
@@ -100,19 +106,15 @@
         {usedTokens.toLocaleString()} / {budget.contextWindow.toLocaleString()} tokens · profile
         {profile.profile}
       </p>
-      <label class="field">
-        <span>Sources for this chat</span>
-        <select
+      <div class="field">
+        <span id="chat-sources-label">Sources for this chat</span>
+        <Select
+          ariaLabelledby="chat-sources-label"
           value={override === null ? '' : String(override)}
-          onchange={(event) =>
-            void setChatTopK(event.currentTarget.value === '' ? null : Number(event.currentTarget.value))}
-        >
-          <option value="">Profile ({budget.topK})</option>
-          {#each [1, 2, 3, 4, 5, 6, 8, 10, 12] as count (count)}
-            <option value={String(count)}>{count}</option>
-          {/each}
-        </select>
-      </label>
+          options={SOURCES}
+          onchange={(next) => void setChatTopK(next === '' ? null : Number(next))}
+        />
+      </div>
       <button
         type="button"
         class="btn"
@@ -143,20 +145,18 @@
           }}
         />
       </label>
-      <label class="field">
-        <span>Retrieval profile</span>
-        <select
+      <div class="field">
+        <span id="retrieval-profile-label">Retrieval profile</span>
+        <Select
+          ariaLabelledby="retrieval-profile-label"
           value={profile.profile}
-          onchange={(event) => {
-            settings.value.retrieval.profile = event.currentTarget.value
+          options={PROFILES}
+          onchange={(next) => {
+            settings.value.retrieval.profile = next
             save()
           }}
-        >
-          {#each PROFILES as item (item.id)}
-            <option value={item.id}>{item.label}</option>
-          {/each}
-        </select>
-      </label>
+        />
+      </div>
       <dl>
         <dt>Base URL</dt>
         <dd class="path">{provider.baseUrl || 'Not set'}</dd>
@@ -317,7 +317,6 @@
     color: var(--muted);
     font-size: var(--fs-xs);
   }
-  select,
   input {
     padding: var(--sp-05) var(--sp-1);
     border: 1px solid var(--border);

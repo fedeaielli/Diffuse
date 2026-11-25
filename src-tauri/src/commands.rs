@@ -6,7 +6,7 @@ use diffuse_core::chat::{self, AskEvent, ChatConfig};
 use diffuse_core::chunk::ChunkOptions;
 use diffuse_core::index::{index_project, IndexOptions};
 use diffuse_core::model::{FileEntry, FileKind, IndexProgress, IndexReport, Project};
-use diffuse_core::parse::{parse, Parsed};
+use diffuse_core::parse::{self, parse, Parsed};
 use diffuse_core::embed::{ensure_model, sha256_file, E5_MODEL_FILE, E5_ONNX_SHA};
 use diffuse_core::keyring;
 use diffuse_core::model::{Chat, NewMessage, StoredMessage};
@@ -565,7 +565,12 @@ pub fn file_preview(
     rel_path: String,
 ) -> Result<FilePreview> {
     let (path, kind) = resolved(&state, project_id, &rel_path)?;
-    let text = match parse(&path, kind).map_err(|e| e.to_string())? {
+    let parsed = if kind == FileKind::Pdf {
+        parse::pdf::parse_pdf_limited(&path, Some(PREVIEW_LIMIT))
+    } else {
+        parse(&path, kind)
+    };
+    let text = match parsed.map_err(|e| e.to_string())? {
         Parsed::Document(document) => {
             if document.pages.is_empty() {
                 document.text

@@ -29,23 +29,33 @@ fn pdfium() -> Result<&'static Pdfium> {
 }
 
 pub fn parse_pdf(path: &Path) -> Result<Parsed> {
+    parse_pdf_limited(path, None)
+}
+
+/// `limit` stops after enough text for a preview; the full index passes None.
+pub fn parse_pdf_limited(path: &Path, limit: Option<usize>) -> Result<Parsed> {
     let pdfium = pdfium()?;
     let document = pdfium
         .load_pdf_from_file(path, None)
         .map_err(|e| Error::Message(format!("pdf {}: {e}", path.display())))?;
 
     let mut pages = Vec::with_capacity(document.pages().len() as usize);
+    let mut bytes = 0;
     for (index, page) in document.pages().iter().enumerate() {
         let text = page
             .text()
             .map_err(|e| Error::Message(format!("pdf {} p.{}: {e}", path.display(), index + 1)))?
             .to_string();
+        bytes += text.len();
         // Blank pages stay in the list: dropping them would shift every later
         // page index in the citations.
         pages.push(Page {
             number: index as i64 + 1,
             text,
         });
+        if limit.is_some_and(|limit| bytes >= limit) {
+            break;
+        }
     }
 
     let text = pages
@@ -89,6 +99,21 @@ mod tests {
         };
         assert!(!document.text.trim().is_empty());
         assert!(!document.pages.is_empty());
+    }
+
+    #[test]
+    fn a_preview_stops_after_the_limit() {
+        let Parsed::Document(full) = parse_pdf(&fixture("report.pdf")).unwrap() else {
+            panic!("expected a document");
+        };
+        assert!(full.pages.len() > 1);
+
+        let Parsed::Document(limited) =
+            parse_pdf_limited(&fixture("report.pdf"), Some(1)).unwrap()
+        else {
+            panic!("expected a document");
+        };
+        assert_eq!(limited.pages.len(), 1);
     }
 
     #[test]

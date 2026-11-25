@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { prefersReducedMotion } from 'svelte/motion'
   import TitleBar from './lib/components/TitleBar.svelte'
   import ActivityBar from './lib/components/ActivityBar.svelte'
   import Sidebar from './lib/components/Sidebar.svelte'
@@ -13,7 +14,7 @@
   import Onboarding from './lib/components/Onboarding.svelte'
   import FilePreview from './lib/components/FilePreview.svelte'
   import { ui, toggleSidebar, toggleRightPanel, openSettings, selectView } from './lib/stores/ui.svelte'
-  import { loadSettings, settings } from './lib/stores/settings.svelte'
+  import { loadSettings, saveSettingsSoon, settings } from './lib/stores/settings.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { chats, loadChats, newChatForScope, selectChat, stopStreaming } from './lib/stores/chats.svelte'
   import { getActiveProject, listenIndexEvents, loadProjects, startIndex } from './lib/stores/projects.svelte'
@@ -36,9 +37,10 @@
     min: number
     max: number
     preview: number
-    target: number
+    raw: number
+    samples: { t: number; width: number }[]
   }>(null)
-  let settling = $state<Side | null>(null)
+  let springFrame = 0
 
   const shownLeft = $derived(drag?.side === 'left' ? drag.preview : ui.sidebarWidth)
   const shownRight = $derived(drag?.side === 'right' ? drag.preview : ui.rightPanelWidth)
@@ -59,7 +61,8 @@
       min: side === 'left' ? MIN_LEFT : MIN_RIGHT,
       max: side === 'left' ? MAX_LEFT : MAX_RIGHT,
       preview: width,
-      target: width,
+      raw: width,
+      samples: [{ t: performance.now(), width }],
     }
   }
 
@@ -67,19 +70,88 @@
     if (!drag) return
     const dx = e.clientX - drag.x
     const raw = drag.side === 'left' ? drag.width + dx : drag.width - dx
-    drag.target = Math.round(Math.min(drag.max, Math.max(drag.min, raw)))
+    drag.raw = raw
     drag.preview = Math.round(resist(raw, drag.min, drag.max))
+    const now = performance.now()
+    drag.samples.push({ t: now, width: drag.preview })
+    // Keep the last 120 ms: enough for a flick, short enough to ignore a pause.
+    drag.samples = drag.samples.filter((sample) => now - sample.t <= 120)
+  }
+
+  /// Apple's projection: where a flick would stop, not where the finger did.
+  function project(velocity: number) {
+    const rate = 0.998
+    return (velocity / 1000) * rate / (1 - rate)
+  }
+
+  function releaseVelocity(samples: { t: number; width: number }[]) {
+    if (samples.length < 2) return 0
+    const first = samples[0]
+    const last = samples[samples.length - 1]
+    // A pause before lifting the finger means no flick.
+    if (performance.now() - last.t > 100) return 0
+    const seconds = (last.t - first.t) / 1000
+    return seconds > 0 ? (last.width - first.width) / seconds : 0
+  }
+
+  /// Critically damped spring with the release velocity handed off, so the
+  /// panel keeps moving at the speed of the finger.
+  function springTo(side: Side, from: number, target: number, velocity: number) {
+    cancelAnimationFrame(springFrame)
+    const apply = (value: number) => {
+      if (side === 'left') ui.sidebarWidth = value
+      else ui.rightPanelWidth = value
+    }
+    if (prefersReducedMotion.current) {
+      apply(target)
+      return
+    }
+    const omega = (2 * Math.PI) / 0.35
+    let offset = from - target
+    let speed = velocity
+    let last = performance.now()
+    const tick = (now: number) => {
+      const dt = Math.min(0.064, (now - last) / 1000)
+      last = now
+      const acceleration = -omega * omega * offset - 2 * omega * speed
+      speed += acceleration * dt
+      offset += speed * dt
+      const value = target + offset
+      apply(value)
+      if (Math.abs(offset) < 0.5 && Math.abs(speed) < 5) {
+        apply(target)
+        springFrame = 0
+        return
+      }
+      springFrame = requestAnimationFrame(tick)
+    }
+    springFrame = requestAnimationFrame(tick)
   }
 
   function endResize() {
     if (!drag) return
-    const side = drag.side
-    if (side === 'left') ui.sidebarWidth = drag.target
-    else ui.rightPanelWidth = drag.target
+    const { side, min, max, preview, samples } = drag
+    const velocity = releaseVelocity(samples)
+    const projected = preview + project(velocity)
+    const close = projected < min
+    const target = close ? min : Math.round(Math.min(max, Math.max(min, projected)))
+    if (side === 'left') ui.sidebarWidth = preview
+    else ui.rightPanelWidth = preview
     drag = null
-    settling = side
-    // ponytail: settle to the clamp, no velocity handoff; add one only if it reads as a jerk.
-    setTimeout(() => (settling = null), 420)
+    if (close) {
+      if (side === 'left') {
+        ui.sidebarWidth = min
+        ui.sidebarOpen = false
+      } else {
+        ui.rightPanelWidth = min
+        ui.rightPanelOpen = false
+      }
+      return
+    }
+    springTo(side, preview, target, velocity)
+    if (side === 'left') settings.value.ui.sidebarWidth = target
+    else settings.value.ui.rightPanelWidth = target
+    saveSettingsSoon()
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -136,6 +208,10 @@
     applyAccent(ui.accent)
   })
 
+  $effect(() => {
+    document.documentElement.style.fontSize = `${settings.value.appearance.uiFontSize}px`
+  })
+
   onMount(() => {
     onWindowResize()
     window.addEventListener('resize', onWindowResize)
@@ -158,7 +234,10 @@
         // The status is cosmetic; a failed probe must not block startup.
       }
     })()
-    return () => window.removeEventListener('resize', onWindowResize)
+    return () => {
+      window.removeEventListener('resize', onWindowResize)
+      cancelAnimationFrame(springFrame)
+    }
   })
 </script>
 
@@ -174,7 +253,7 @@
   <div class="app">
     <main class="body">
       {#if ui.sidebarOpen}
-        <div class="left" class:settling={settling === 'left'} style="flex: 0 0 {leftWidth}">
+        <div class="left" style="flex: 0 0 {leftWidth}">
           <ActivityBar />
           <Sidebar />
         </div>
@@ -210,7 +289,7 @@
           use:tip={`${Math.round(ui.rightPanelWidth)}px`}
           onpointerdown={(e) => startResize('right', e)}
         ></div>
-        <div class="right" class:settling={settling === 'right'} style="flex: 0 0 {shownRight}px">
+        <div class="right" style="flex: 0 0 {shownRight}px">
           <RightPanel />
         </div>
       {/if}
@@ -260,14 +339,9 @@
     flex: 0 0 auto;
     min-width: 0;
     border: 1px solid var(--border);
-    border-right: 0;
-    border-radius: var(--r-lg) 0 0 var(--r-lg);
+    border-radius: var(--r-lg);
     overflow: hidden;
     background: var(--surface-1);
-  }
-  .left.settling,
-  .right.settling {
-    transition: flex-basis var(--t-spring) var(--ease-spring);
   }
   .chat-panel {
     display: flex;
@@ -325,12 +399,6 @@
   }
   .gutter.open.active::after {
     background: var(--accent);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .left.settling,
-    .right.settling {
-      transition: none;
-    }
   }
 </style>
 

@@ -6,6 +6,8 @@
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { pushToast } from '../stores/toasts.svelte'
   import { indexState } from '../stores/index.svelte'
+  import Check from './Check.svelte'
+  import Select from './Select.svelte'
 
   interface ModelStatus {
     ready: boolean
@@ -15,6 +17,10 @@
   }
 
   const provider = $derived(settings.value.provider)
+  const PRESET_OPTIONS = PROVIDER_PRESETS.map((preset) => ({
+    value: preset.id as string,
+    label: preset.label,
+  }))
   let key = $state('')
   let hasKey = $state(false)
   let models = $state<string[]>([])
@@ -138,14 +144,15 @@
 <div class="group">
   <h3>Provider</h3>
   <div class="row">
-    <label class="field">
-      <span>Preset</span>
-      <select value={provider.preset} onchange={(e) => choosePreset(e.currentTarget.value)}>
-        {#each PROVIDER_PRESETS as preset (preset.id)}
-          <option value={preset.id}>{preset.label}</option>
-        {/each}
-      </select>
-    </label>
+    <div class="field">
+      <span id="provider-preset-label">Preset</span>
+      <Select
+        ariaLabelledby="provider-preset-label"
+        bind:value={settings.value.provider.preset}
+        options={PRESET_OPTIONS}
+        onchange={() => choosePreset(settings.value.provider.preset)}
+      />
+    </div>
     <label class="field wide">
       <span>Base URL</span>
       <input
@@ -157,11 +164,7 @@
     </label>
   </div>
   <label class="check">
-    <input
-      type="checkbox"
-      bind:checked={provider.allowPrivateHttp}
-      onchange={changed}
-    />
+    <Check bind:checked={settings.value.provider.allowPrivateHttp} onchange={changed} />
     <span>Allow plaintext HTTP on your local network</span>
   </label>
   {#if provider.allowPrivateHttp}
@@ -173,17 +176,30 @@
   <div class="row">
     <label class="field wide">
       <span>Model</span>
-      <input bind:value={provider.model} oninput={changed} list="provider-models" spellcheck="false" />
-      <datalist id="provider-models">
-        {#each models as id (id)}
-          <option value={id}></option>
-        {/each}
-      </datalist>
+      <input bind:value={provider.model} oninput={changed} spellcheck="false" />
     </label>
     <button type="button" class="btn" disabled={busy} onclick={() => void fetchModels()}>
       Fetch models
     </button>
   </div>
+  {#if models.length}
+    <div class="model-list" role="group" aria-label="Fetched models">
+      {#each models as id (id)}
+        <button
+          type="button"
+          class="model-chip"
+          class:active={provider.model === id}
+          aria-pressed={provider.model === id}
+          onclick={() => {
+            settings.value.provider.model = id
+            changed()
+          }}
+        >
+          {id}
+        </button>
+      {/each}
+    </div>
+  {/if}
   {#if latency !== null}
     <p class="note">Listed {models.length} models in {latency} ms.</p>
   {/if}
@@ -273,10 +289,29 @@
     font-size: var(--fs-sm);
     cursor: pointer;
   }
-  .check input {
-    width: 14px;
-    height: 14px;
-    accent-color: var(--accent);
+  .model-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+    margin-top: var(--sp-2);
+  }
+  .model-chip {
+    padding: var(--sp-05) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-pill);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .model-chip:hover {
+    border-color: var(--accent);
+  }
+  .model-chip.active {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .field {
     display: flex;
@@ -289,8 +324,7 @@
     flex: 1;
     min-width: 16rem;
   }
-  input,
-  select {
+  input {
     box-sizing: border-box;
     height: 32px;
     padding: 0 var(--sp-2);
@@ -301,8 +335,7 @@
     font: inherit;
     font-size: var(--fs-md);
   }
-  input:focus-visible,
-  select:focus-visible {
+  input:focus-visible {
     outline: var(--focus-ring);
     outline-offset: 1px;
   }

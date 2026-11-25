@@ -273,6 +273,17 @@
     color: var(--accent-fg);
   }
   .new-chat {
-    color: var(--muted);
+    width: calc(100% - var(--sp-2));
+    margin: var(--sp-1);
+    border-radius: var(--r-pill);
+    background: var(--accent);
+    color: var(--on-accent);
+    text-align: center;
+  }
+  .new-chat:hover {
+    background: color-mix(in srgb, var(--on-accent) 12%, var(--accent));
+  }
+  .new-chat:active {
+    transform: scale(0.98);
   }
 </style>

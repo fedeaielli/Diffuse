@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -378,7 +378,11 @@ impl Db {
             let rows = stmt.query_map(params![project_id], |row| row.get(0))?;
             rows.collect::<rusqlite::Result<Vec<_>>>()?
         };
-        let stale: Vec<String> = existing.into_iter().filter(|p| !keep.contains(p)).collect();
+        let keep: HashSet<&str> = keep.iter().map(String::as_str).collect();
+        let stale: Vec<String> = existing
+            .into_iter()
+            .filter(|path| !keep.contains(path.as_str()))
+            .collect();
         if stale.is_empty() {
             return Ok(0);
         }

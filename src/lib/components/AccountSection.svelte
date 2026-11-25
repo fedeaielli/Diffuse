@@ -7,6 +7,7 @@
   import { loadProjects, projects } from '../stores/projects.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { pushToast } from '../stores/toasts.svelte'
+  import Check from './Check.svelte'
 
   interface Stats {
     dataDir: string
@@ -91,27 +92,20 @@
   }
 </script>
 
-<div class="group">
+<section class="section">
   <h3>Local profile</h3>
-  <div class="row">
-    <label class="field">
-      <span>Display name</span>
-      <input bind:value={profile.name} oninput={changed} onblur={syncInitials} />
-    </label>
-    <label class="field">
-      <span>Initials</span>
-      <input
-        maxlength="2"
-        bind:value={profile.initials}
-        oninput={changed}
-        class="short"
-      />
-    </label>
-  </div>
+  <label class="field">
+    <span>Display name</span>
+    <input bind:value={profile.name} oninput={changed} onblur={syncInitials} />
+  </label>
+  <label class="field">
+    <span>Initials</span>
+    <input maxlength="2" bind:value={profile.initials} oninput={changed} class="short" />
+  </label>
   <p class="note">No account and no telemetry: just the name and initials the rail shows.</p>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Data</h3>
   {#if stats}
     <dl class="stats">
@@ -138,15 +132,15 @@
     <button type="button" class="btn" onclick={() => void refresh()}>Refresh sizes</button>
   </div>
   <p class="note">The export is plain JSON without keys: the keyring is never read.</p>
-</div>
+</section>
 
-<div class="group danger">
+<section class="section danger">
   <h3>Reset</h3>
   <p class="note">
     Deletes every project, chat and cached vector. The folder on disk is not touched.
   </p>
   <label class="check">
-    <input type="checkbox" bind:checked={removeModel} />
+    <Check bind:checked={removeModel} />
     Also delete the downloaded embedding model
   </label>
   <div class="row">
@@ -154,41 +148,52 @@
       Reset local data…
     </button>
   </div>
-</div>
+</section>
 
 <style>
-  .group + .group {
-    margin-top: var(--sp-4);
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    width: 100%;
   }
-  h3 {
-    margin: 0 0 var(--sp-2);
+  .section > h3 {
+    margin: 0;
     color: var(--accent-fg);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
   }
-  .group.danger h3 {
+  .section.danger > h3 {
     color: var(--err);
+  }
+  .section + .section {
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--divider);
   }
   .row {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    justify-content: flex-end;
     gap: var(--sp-2);
-    margin-top: var(--sp-2);
   }
   .field {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: var(--sp-05);
-    min-width: 10rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--sp-4);
+    min-height: 32px;
+  }
+  .field > span:first-child {
     color: var(--muted);
-    font-size: var(--fs-xs);
+  }
+  .field > :last-child {
+    justify-self: end;
   }
   input {
     box-sizing: border-box;
+    width: min(340px, 100%);
     height: 32px;
     padding: 0 var(--sp-2);
     border: 1px solid var(--border-strong);
@@ -199,7 +204,7 @@
     font-size: var(--fs-md);
   }
   input.short {
-    max-width: 5rem;
+    width: 5rem;
   }
   input:focus-visible {
     outline: var(--focus-ring);

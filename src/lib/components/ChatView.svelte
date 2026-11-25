@@ -74,13 +74,14 @@
     <span class="spacer"></span>
     <button
       type="button"
-      class="icon-btn"
+      class="icon-btn primary"
       aria-label="New chat"
       title="New chat"
       onclick={() => void newChatForScope()}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M8 3v10M3 8h10" />
+        <path d="M13.5 7.5a5.5 5.5 0 0 1-8.2 4.8L2.5 13l.7-2.7A5.5 5.5 0 1 1 13.5 7.5Z" />
+        <path d="M8 5.5v4M6 7.5h4" />
       </svg>
     </button>
     <button
@@ -217,6 +218,17 @@
   .icon-btn:hover:not(:disabled) {
     background: var(--surface-2);
     color: var(--text);
+  }
+  .icon-btn.primary {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .icon-btn.primary:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--on-accent) 12%, var(--accent));
+    color: var(--on-accent);
+  }
+  .icon-btn.primary:active {
+    transform: scale(0.97);
   }
   .icon-btn:disabled {
     opacity: 0.4;

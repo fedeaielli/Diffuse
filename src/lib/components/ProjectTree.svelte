@@ -22,14 +22,16 @@
 
   function build(list: FileEntry[]): Node[] {
     const root: Node = { name: '', path: '', dir: true, children: [] }
+    const byPath = new Map<string, Node>([['', root]])
     for (const file of list) {
       const parts = file.relPath.split('/')
       let node = root
       parts.forEach((part, index) => {
         const path = parts.slice(0, index + 1).join('/')
-        let next = node.children.find((child) => child.path === path)
+        let next = byPath.get(path)
         if (!next) {
           next = { name: part, path, dir: index < parts.length - 1, children: [] }
+          byPath.set(path, next)
           node.children.push(next)
         }
         if (index === parts.length - 1) next.file = file

@@ -22,7 +22,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             appearance: Appearance::default(),
             provider: Provider::default(),
             retrieval: Retrieval::default(),
@@ -74,7 +74,7 @@ impl Default for Appearance {
         Self {
             theme: "dark".into(),
             accent: "#0078d4".into(),
-            ui_font_size: 14,
+            ui_font_size: 16,
         }
     }
 }
@@ -240,7 +240,17 @@ impl AppConfig {
     /// error, so the caller does not silently overwrite the user's settings.
     pub fn load(path: &Path) -> Result<Self> {
         match fs::read(path) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+            Ok(bytes) => {
+                let mut config: Self = serde_json::from_slice(&bytes)?;
+                // v2: the UI scale moved from 14 px to the browser's 16 px.
+                if config.version < 2 {
+                    if config.appearance.ui_font_size == 14 {
+                        config.appearance.ui_font_size = 16;
+                    }
+                    config.version = 2;
+                }
+                Ok(config)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e.into()),
         }
@@ -290,9 +300,28 @@ mod tests {
     fn missing_file_is_default_and_corrupt_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        assert_eq!(AppConfig::load(&path).unwrap().version, 1);
+        assert_eq!(AppConfig::load(&path).unwrap().version, 2);
         std::fs::write(&path, b"{not json").unwrap();
         assert!(AppConfig::load(&path).is_err());
+    }
+
+    #[test]
+    fn upgrades_the_old_font_default_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(AppConfig::default()).unwrap();
+        old["version"] = 1.into();
+        old["appearance"]["uiFontSize"] = 14.into();
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+
+        let loaded = AppConfig::load(&path).unwrap();
+        assert_eq!(loaded.version, 2);
+        assert_eq!(loaded.appearance.ui_font_size, 16);
+
+        let mut kept = serde_json::to_value(AppConfig::default()).unwrap();
+        kept["appearance"]["uiFontSize"] = 14.into();
+        std::fs::write(&path, serde_json::to_vec(&kept).unwrap()).unwrap();
+        assert_eq!(AppConfig::load(&path).unwrap().appearance.ui_font_size, 14);
     }
 
     #[test]

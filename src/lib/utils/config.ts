@@ -1,5 +1,5 @@
 export interface AppConfig {
-  version: 1
+  version: 2
   appearance: { theme: string; accent: string; uiFontSize: number }
   provider: {
     preset: string
@@ -38,8 +38,8 @@ export interface AppConfig {
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
-  version: 1,
-  appearance: { theme: 'dark', accent: '#0078d4', uiFontSize: 14 },
+  version: 2,
+  appearance: { theme: 'dark', accent: '#0078d4', uiFontSize: 16 },
   provider: {
     preset: 'ollama',
     baseUrl: 'http://localhost:11434/v1',
