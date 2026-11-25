@@ -35,9 +35,71 @@ pub enum EmbedError {
     FastEmbed(#[from] fastembed::Error),
     #[error("model is not loaded")]
     NotLoaded,
+    #[error("model integrity: {0}")]
+    Integrity(String),
 }
 
 pub type Result<T> = std::result::Result<T, EmbedError>;
+
+const SUPPLY_CHAIN: &str = include_str!("../../../fixtures/supply-chain.json");
+
+fn sha256_file(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    let mut file = fs::File::open(path)?;
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+/// Pin the HF revision and file hashes so a change on `main` cannot silently
+/// replace the weights. Files not downloaded yet are checked on first use.
+pub fn verify_model_files(cache_dir: &Path) -> Result<()> {
+    let pin: serde_json::Value = serde_json::from_str(SUPPLY_CHAIN)?;
+    let root = cache_dir.join(EMBEDDING_MODEL.replace('/', "--"));
+    for (rel, expected) in pin["model"]["files"]
+        .as_object()
+        .ok_or_else(|| EmbedError::Integrity("missing model pins".into()))?
+    {
+        let path = if rel == "onnx/model.onnx" {
+            let snapshots = cache_dir.join("fastembed").join(root.file_name().unwrap_or_default()).join("snapshots");
+            let Some(snapshot) = fs::read_dir(&snapshots)
+                .ok()
+                .and_then(|mut d| d.next())
+                .and_then(|e| e.ok())
+                .map(|e| e.path())
+            else {
+                continue;
+            };
+            snapshot.join("onnx/model.onnx")
+        } else {
+            root.join(rel)
+        };
+        if !path.exists() {
+            continue;
+        }
+        let got = sha256_file(&path)?;
+        if got != *expected.as_str().unwrap_or_default() {
+            return Err(EmbedError::Integrity(format!(
+                "{}: got {got}, expected {}",
+                path.display(),
+                expected
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Return freed glibc arena pages to the OS. ORT's tensor arena is separate
+/// and may not shrink: measure before relying on this to lower idle RSS.
+#[cfg(target_os = "linux")]
+pub fn trim_heap() {
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub fn trim_heap() {}
+
 
 pub trait Embedder {
     fn model_id(&self) -> &str;
@@ -175,6 +237,7 @@ impl OnnxEmbedder {
             options = options.with_intra_threads(n);
         }
         let model = TextEmbedding::try_new(options)?;
+        verify_model_files(cache_dir.as_ref())?;
         Ok(Self {
             model: Mutex::new(model),
             model_id: "intfloat/multilingual-e5-small:onnx",
@@ -309,6 +372,7 @@ pub fn tokenizer_file(cache_dir: impl AsRef<Path>) -> Result<PathBuf> {
         .join(EMBEDDING_MODEL.replace('/', "--"));
     fs::create_dir_all(&dir)?;
     download_files(&dir, &["tokenizer.json"])?;
+    verify_model_files(cache_dir.as_ref())?;
     Ok(dir.join("tokenizer.json"))
 }
 
@@ -396,6 +460,36 @@ mod tests {
             let costs: Vec<usize> = batch.iter().map(|&i| embed_cost(&inputs[i])).collect();
             assert!(costs.iter().copied().max().unwrap() <= costs.iter().copied().min().unwrap() * 4);
         }
+    }
+
+    /// Manual RSS probe: `cargo test -p cairn-core --release rss_probe -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "manual RSS probe, needs models/"]
+    fn rss_probe_unload_releases_memory() {
+        fn rss() -> String {
+            let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let fields: Vec<&str> = status
+                .lines()
+                .filter(|l| l.starts_with("VmRSS:") || l.starts_with("VmHWM:"))
+                .collect();
+            fields.join(" ")
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models");
+        eprintln!("before        {}", rss());
+        let embedder = OnnxEmbedder::load(&dir).unwrap();
+        eprintln!("after load    {}", rss());
+        let v = embedder.embed(&["passage: prova".to_string()], false).unwrap();
+        eprintln!("after embed   {} dim={}", rss(), v[0].len());
+        drop(embedder);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        eprintln!("after drop    {}", rss());
+        trim_heap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        eprintln!("after trim    {}", rss());
+        let started = std::time::Instant::now();
+        let reloaded = OnnxEmbedder::load(&dir).unwrap();
+        eprintln!("reload        {:?} {}", started.elapsed(), rss());
+        drop(reloaded);
     }
 
     #[test]

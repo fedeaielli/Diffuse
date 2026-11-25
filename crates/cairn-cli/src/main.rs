@@ -59,6 +59,8 @@ enum Commands {
         model: Option<String>,
         #[arg(long)]
         api_key: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        min_term_hits: usize,
     },
     /// Run the golden set and emit a JSON report.
     Eval {
@@ -76,6 +78,25 @@ enum Commands {
         /// fts | vector | hybrid
         #[arg(long, default_value = "hybrid")]
         mode: String,
+        /// Require this many content words of the question in a hit (0 disables abstention).
+        #[arg(long, default_value_t = 0)]
+        min_term_hits: usize,
+    },
+    /// Stream a chat answer from an OpenAI-compatible provider.
+    Chat {
+        path: PathBuf,
+        #[arg(long, default_value = "cairn-spike.db")]
+        db: PathBuf,
+        #[arg(short, long)]
+        question: String,
+        #[arg(long, default_value = "models")]
+        model_dir: PathBuf,
+        #[arg(long)]
+        base_url: String,
+        #[arg(long)]
+        model: String,
+        #[arg(long)]
+        api_key: Option<String>,
     },
     /// Alias for `index` that prints the spike acceptance numbers.
     Bench {
@@ -129,16 +150,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             base_url,
             model,
             api_key,
+            min_term_hits,
         } => {
-            do_ask(&path, &db, &question, &history, &model_dir, fake, base_url, model, api_key)?;
+            do_ask(&path, &db, &question, &history, &model_dir, fake, base_url, model, api_key, min_term_hits)?;
         }
-        Commands::Eval { path, db, set, model_dir, fake, int8, mode } => {
+        Commands::Chat { path, db, question, model_dir, base_url, model, api_key } => {
+            do_chat(&path, &db, &question, &model_dir, &base_url, &model, api_key)?;
+        }
+        Commands::Eval { path, db, set, model_dir, fake, int8, mode, min_term_hits } => {
             let mode = match mode.as_str() {
                 "fts" => RetrievalMode::Fts,
                 "vector" => RetrievalMode::Vector,
                 _ => RetrievalMode::Hybrid,
             };
-            do_eval(&path, &db, &set, &model_dir, fake, int8, mode)?;
+            do_eval(&path, &db, &set, &model_dir, fake, int8, mode, min_term_hits)?;
         }
     }
     Ok(())
@@ -185,12 +210,14 @@ fn do_ask(
     base_url: Option<String>,
     model: Option<String>,
     api_key: Option<String>,
+    min_term_hits: usize,
 ) -> Result<(), Box<dyn Error>> {
     let db = Db::open(db_path)?;
     let project_id = db.ensure_project(path)?;
     let options = RetrievalOptions {
         top_k: 6,
         history: history.to_vec(),
+        min_term_hits,
         ..Default::default()
     };
     if fake {
@@ -217,15 +244,68 @@ fn do_ask(
     Ok(())
 }
 
+fn do_chat(
+    path: &Path,
+    db_path: &Path,
+    question: &str,
+    model_dir: &Path,
+    base_url: &str,
+    model: &str,
+    api_key: Option<String>,
+) -> Result<(), Box<dyn Error>> {
+    let db = Db::open(db_path)?;
+    let project_id = db.ensure_project(path)?;
+    let embedder = OnnxEmbedder::load(model_dir)?;
+    let options = RetrievalOptions {
+        top_k: 6,
+        min_term_hits: 1,
+        ..Default::default()
+    };
+    let hits = retrieve(&db, &embedder, project_id, question, &options)?;
+    let expected = chat::estimate_prompt_tokens(question, &hits);
+    let provider = Provider {
+        base_url: base_url.to_string(),
+        model: model.to_string(),
+        api_key,
+    };
+    let mut first_token_ms = None;
+    let started = std::time::Instant::now();
+    let result = chat::stream(
+        &provider,
+        question,
+        &hits,
+        |delta| {
+            if first_token_ms.is_none() {
+                first_token_ms = Some(started.elapsed().as_millis());
+            }
+            print!("{delta}");
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        },
+        || false,
+    )?;
+    println!("\n\ncitations: {:?}, truncated: {}", result.citations, result.truncated);
+    println!("first token: {:?} ms, total: {:?} ms", first_token_ms, started.elapsed().as_millis());
+    println!("prompt tokens: {:?} (estimate ~{expected})", result.prompt_tokens);
+    if let Some(actual) = result.prompt_tokens {
+        if actual * 10 < expected * 7 {
+            println!("WARNING: prompt looks truncated (num_ctx too small?)");
+        }
+    }
+    Ok(())
+}
+
 fn print_hits(hits: &[cairn_core::retrieve::RetrievalHit]) {
     for (i, hit) in hits.iter().enumerate() {
         println!(
-            "[{}] {} ({}) score={:.4} vec={:.4} graph={}",
+            "[{}] {} ({}) score={:.4} vec={:.4} ftr={:?} bm25={:?} graph={}",
             i + 1,
             hit.chunk.rel_path,
             hit.chunk.locator,
             hit.score,
             hit.vector_score,
+            hit.fts_rank,
+            hit.fts_score.map(|s| (s * 1000.0).round() / 1000.0),
             hit.via_graph
         );
     }
@@ -239,20 +319,28 @@ fn do_eval(
     fake: bool,
     int8: bool,
     mode: RetrievalMode,
+    min_term_hits: usize,
 ) -> Result<(), Box<dyn Error>> {
     let db = Db::open(db_path)?;
     let project_id = db.ensure_project(path)?;
     let text = std::fs::read_to_string(set_path)?;
     let set: EvalSet = serde_json::from_str(&text)?;
+    let options = RetrievalOptions {
+        mode,
+        top_k: 5,
+        graph: true,
+        min_term_hits,
+        ..Default::default()
+    };
     let report = if fake {
-        eval::run_eval(&db, &FakeEmbedder::new(), project_id, &set, mode)?
+        eval::run_eval_with_options(&db, &FakeEmbedder::new(), project_id, &set, options)?
     } else {
         let embedder = if int8 {
             OnnxEmbedder::load_quantized(model_dir)?
         } else {
             OnnxEmbedder::load(model_dir)?
         };
-        eval::run_eval(&db, &embedder, project_id, &set, mode)?
+        eval::run_eval_with_options(&db, &embedder, project_id, &set, options)?
     };
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())

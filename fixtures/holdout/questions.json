@@ -1,0 +1,14 @@
+{
+  "questions": [
+    { "id": "h01", "category": "txt", "question": "What does RFC 8259 say a JSON text consists of?", "expected": ["docs/rfc8259.txt"] },
+    { "id": "h02", "category": "epub", "question": "How are numeric offsets calculated relative to UTC in the EPUB excerpt?", "expected": ["docs/rfc3339-excerpt.epub"] },
+    { "id": "h03", "category": "html", "question": "What does the suffix Z denote in RFC 3339?", "expected": ["docs/rfc3339.html"] },
+    { "id": "h04", "category": "html", "question": "How is a leap year defined in RFC 3339?", "expected": ["docs/rfc3339.html"] },
+    { "id": "h05", "category": "code", "question": "Which fd flag includes hidden directories in search results?", "expected": ["src/cli.rs"] },
+    { "id": "h06", "category": "code", "question": "What does fd's follow option do?", "expected": ["src/cli.rs"] },
+    { "id": "h07", "category": "pdf", "question": "What is a Uniform Resource Identifier according to the PDF excerpt?", "expected": ["docs/rfc3986-excerpt.pdf"] },
+    { "id": "h08", "category": "pdf", "question": "Come inizia ogni URI secondo la sezione sulla sintassi generica?", "expected": ["docs/rfc3986-excerpt.pdf"] },
+    { "id": "h09", "category": "docx", "question": "Which encoding preserves the full US-ASCII range according to the DOCX excerpt?", "expected": ["docs/rfc3629-excerpt.docx"] },
+    { "id": "h10", "category": "abstention", "question": "Qual è la ricetta della torta di mele della nonna?", "expected": [], "expect_none": true }
+  ]
+}

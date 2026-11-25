@@ -13,6 +13,9 @@ pub struct EvalQuestion {
     pub expected: Vec<String>,
     #[serde(default)]
     pub category: String,
+    /// A question with no answer in the corpus: correct means zero hits.
+    #[serde(default)]
+    pub expect_none: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -45,6 +48,8 @@ pub struct EvalReport {
     pub max_chunk_tokens: usize,
     pub per_category: Vec<CategoryScore>,
     pub per_question: Vec<QuestionScore>,
+    pub negative_questions: usize,
+    pub correct_abstentions: usize,
 }
 
 fn matches(hit_path: &str, expected: &[String]) -> bool {
@@ -60,18 +65,36 @@ pub fn run_eval(
     set: &EvalSet,
     mode: RetrievalMode,
 ) -> Result<EvalReport, Box<dyn std::error::Error>> {
-    let options = RetrievalOptions {
-        mode,
-        top_k: 5,
-        graph: true,
-        ..Default::default()
-    };
+    run_eval_with_options(
+        db,
+        embedder,
+        project_id,
+        set,
+        RetrievalOptions {
+            mode,
+            top_k: 5,
+            graph: true,
+            ..Default::default()
+        },
+    )
+}
+
+pub fn run_eval_with_options(
+    db: &Db,
+    embedder: &dyn Embedder,
+    project_id: i64,
+    set: &EvalSet,
+    options: RetrievalOptions,
+) -> Result<EvalReport, Box<dyn std::error::Error>> {
     let mut recall = 0usize;
     let mut reciprocal = 0.0f64;
     let mut latencies: Vec<u128> = Vec::new();
     let mut groups: std::collections::BTreeMap<String, (usize, usize, f64)> =
         std::collections::BTreeMap::new();
     let mut per_question = Vec::new();
+    let mut negative_questions = 0usize;
+    let mut correct_abstentions = 0usize;
+    let mut positive_questions = 0usize;
 
     for q in &set.questions {
         let started = Instant::now();
@@ -80,6 +103,14 @@ pub fn run_eval(
             ..options.clone()
         })?;
         latencies.push(started.elapsed().as_millis());
+        if q.expect_none {
+            negative_questions += 1;
+            if hits.is_empty() {
+                correct_abstentions += 1;
+            }
+            continue;
+        }
+        positive_questions += 1;
         let mut found = 0usize;
         let mut rank = None;
         for (i, hit) in hits.iter().enumerate() {
@@ -112,7 +143,7 @@ pub fn run_eval(
     }
 
     latencies.sort_unstable();
-    let n = set.questions.len().max(1);
+    let n = positive_questions.max(1);
     let p50 = latencies.get(latencies.len() / 2).copied().unwrap_or(0);
     let p95 = latencies
         .get((latencies.len() * 95 / 100).min(latencies.len().saturating_sub(1)))
@@ -139,5 +170,7 @@ pub fn run_eval(
             })
             .collect(),
         per_question,
+        negative_questions,
+        correct_abstentions,
     })
 }

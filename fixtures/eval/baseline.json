@@ -29,9 +29,18 @@
     "note": "burned: results were inspected, so it is now a dev set. A sealed holdout is needed before M5."
   },
   "ablation": {
-    "fts_only": { "recall_at_5": 0.875, "mrr": 0.729 },
-    "vector_only": { "recall_at_5": 0.917, "mrr": 0.725 },
-    "hybrid": { "recall_at_5": 1.0, "mrr": 0.792 }
+    "fts_only": {
+      "recall_at_5": 0.875,
+      "mrr": 0.729
+    },
+    "vector_only": {
+      "recall_at_5": 0.917,
+      "mrr": 0.725
+    },
+    "hybrid": {
+      "recall_at_5": 1.0,
+      "mrr": 0.792
+    }
   },
   "latency_at_24282_chunks": {
     "p50_ms": 39,
@@ -41,10 +50,22 @@
   },
   "batching_matrix_gitpad_1213_chunks": {
     "notes": "Measured with taskset -c 0-7 unless stated; peak RSS via ru_maxrss. The 512 in the pipeline is a flush size, not the ORT batch.",
-    "baseline_fixed_32": { "chunks_per_s": 15.4, "peak_rss_mb": 2139 },
-    "length_sorted_budget_2048": { "chunks_per_s": 14.6, "peak_rss_mb": 1515 },
-    "length_sorted_budget_1536": { "chunks_per_s": 11.2, "peak_rss_mb": 1456 },
-    "length_sorted_budget_1024": { "chunks_per_s": 12.8, "peak_rss_mb": 1384 },
+    "baseline_fixed_32": {
+      "chunks_per_s": 15.4,
+      "peak_rss_mb": 2139
+    },
+    "length_sorted_budget_2048": {
+      "chunks_per_s": 14.6,
+      "peak_rss_mb": 1515
+    },
+    "length_sorted_budget_1536": {
+      "chunks_per_s": 11.2,
+      "peak_rss_mb": 1456
+    },
+    "length_sorted_budget_1024": {
+      "chunks_per_s": 12.8,
+      "peak_rss_mb": 1384
+    },
     "chosen_budget_1024_no_taskset": {
       "chunks_per_s": 12.9,
       "peak_rss_mb": 1383,
@@ -64,13 +85,37 @@
   "repeatability_2026_11_25": {
     "method": "3 fresh DBs per run, taskset -c 0-7, ru_maxrss; chosen config (budget 1024, 8 ORT threads)",
     "runs": [
-      { "chunks_per_s": 16.6, "peak_rss_mb": 1380, "wall_s": 74.7 },
-      { "chunks_per_s": 16.9, "peak_rss_mb": 1381, "wall_s": 73.6 },
-      { "chunks_per_s": 16.8, "peak_rss_mb": 1381, "wall_s": 73.6 }
+      {
+        "chunks_per_s": 16.6,
+        "peak_rss_mb": 1380,
+        "wall_s": 74.7
+      },
+      {
+        "chunks_per_s": 16.9,
+        "peak_rss_mb": 1381,
+        "wall_s": 73.6
+      },
+      {
+        "chunks_per_s": 16.8,
+        "peak_rss_mb": 1381,
+        "wall_s": 73.6
+      }
     ],
-    "chunks_per_s": { "median": 16.8, "min": 16.6, "max": 16.9 },
-    "peak_rss_mb": { "median": 1381, "min": 1380, "max": 1381 },
-    "floor_ask_peak_rss_mb": { "median": 1002, "min": 1002, "max": 1002 },
+    "chunks_per_s": {
+      "median": 16.8,
+      "min": 16.6,
+      "max": 16.9
+    },
+    "peak_rss_mb": {
+      "median": 1381,
+      "min": 1380,
+      "max": 1381
+    },
+    "floor_ask_peak_rss_mb": {
+      "median": 1002,
+      "min": 1002,
+      "max": 1002
+    },
     "note": "Earlier single runs (12.8-12.9 chunks/s) were taken under system load; the matrix is noisy in throughput, stable in RSS. Use medians."
   },
   "throughput_real_corpus_gitpad": {
@@ -85,12 +130,37 @@
     "method": "Release Tauri app, real project = GitPad (1213 chunks), model loaded, indexing driven from setup via CAIRN_MEASURE_PROJECT. Sampled VmRSS of the main process plus both WebKit children every 200 ms; DB verified at 139 indexed / 1 no_text / 1213 chunks.",
     "environment": "Arch Linux sandbox, /dev/dri present but user lacks video/render group: WebKit uses software rendering. GDK_BACKEND=x11.",
     "webKit_disable_dmabuf_renderer_1": {
-      "runs_tree_peak_mb": [1720.8, 1585.0, 1731.6],
+      "runs_tree_peak_mb": [
+        1720.8,
+        1585.0,
+        1731.6
+      ],
       "median_mb": 1720.8,
-      "min_max_mb": [1585.0, 1731.6]
+      "min_max_mb": [
+        1585.0,
+        1731.6
+      ]
     },
     "dmabuf_enabled_single_run_tree_peak_mb": 1841.3,
-    "decision": "The old 1.8 GB app gate fails on the dmabuf path (1841 MB). Gate raised to 2.0 GB with the measurement method written down; core gate stays 1.5 GB (median 1381 MB). Re-measure on a machine where the user is in the render group before M7."
+    "decision": "The old 1.8 GB app gate fails on the dmabuf path (1841 MB). Gate raised to 2.0 GB with the measurement method written down; core gate stays 1.5 GB (median 1381 MB). Re-measure on a machine where the user is in the render group before M7.",
+    "vmhwm_rerun": {
+      "method": "VmHWM of main + WebKit children (exact kernel high-water mark), CAIRN_EMBEDDER_IDLE_SECS=5, same GitPad corpus.",
+      "dma_runs_peak_mb": [
+        1737.6,
+        1734.2,
+        1728.2
+      ],
+      "dma_median_peak_mb": 1734.2,
+      "nodma_peak_mb": 1843.0,
+      "idle_after_eviction_dma_mb": [
+        374.0,
+        374.4,
+        370.0
+      ],
+      "idle_median_mb": 374.0,
+      "idle_after_eviction_nodma_mb": 488.1,
+      "note": "Peak during indexing is unchanged by eviction (by design). Idle RSS drops below 500 MB after dropping the ORT session and malloc_trim(0) on glibc."
+    }
   },
   "quantization_int8": {
     "golden_recall_at_5": 0.875,
@@ -109,5 +179,35 @@
     "PDF pages via pdf_extract::extract_text_by_pages, no pdfium to package; blank pages are kept so page indices stay positional; UI labels pages as PDF indices, not printed page numbers.",
     "Graph-expanded chunks inherit source score * 0.6 inside RRF fusion.",
     "Chunk cap lowered to 320 tokens to favour 1-4B models; ORT batches are packed by estimated token budget (1024) to bound attention buffers."
-  ]
+  ],
+  "holdout_2026_11_25": {
+    "method": "Fixtures/holdout: 9 answerable questions over 6 third-party/PD files + 1 negative; real e5-small, min_term_hits=1, fresh DB; written and hashed before the real run (SEALED.md).",
+    "answered": "9/9",
+    "correct_abstentions": "1/1",
+    "mrr": 0.944,
+    "note": "First sealing had a duplicate-content defect in h09 (DOCX repeated RFC 8259 text); re-sealed with RFC 3629 text. Number above is the acceptance run."
+  },
+  "embedder_holder_probe": {
+    "method": "cargo test -p cairn-core --release rss_probe -- --ignored --nocapture, /proc/self/status VmRSS",
+    "before_mb": 11,
+    "loaded_mb": 1007,
+    "dropped_mb": 617,
+    "after_malloc_trim_mb": 42,
+    "reload_s": 1.17,
+    "note": "ORT arena memory is not fully returned by drop alone; malloc_trim(0) is required on glibc. gated by cfg(target_os=\"linux\")."
+  },
+  "ollama_real_check": {
+    "date": "2026-11-25",
+    "server": "Ollama 0.40.x, OpenAI-compatible /v1, qwen2.5:1.5b on RTX A500 4 GB",
+    "warm_first_token_ms": 174,
+    "cold_first_token_ms": 44733,
+    "prompt_tokens": 318,
+    "estimate": 345,
+    "findings": [
+      "SSE streaming, [DONE], split UTF-8 and cancellation verified by unit tests plus real server.",
+      "stream_options.include_usage is honoured: prompt_tokens reported and compared with local estimate.",
+      "Small model ignored [n] markers; infer_citations() maps file names mentioned in the answer to source chips.",
+      "Cloud provider not tested: no API key available; fallback branches covered by mock-server tests."
+    ]
+  }
 }

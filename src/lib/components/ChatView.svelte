@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { app, ask } from '../stores/app.svelte'
+  import { app, ask, openCitation, stopChat } from '../stores/app.svelte'
 
   let input = $state('')
   let busy = $state(false)
@@ -50,7 +50,11 @@
             <div class="cites">
               {#each message.citations as cite (cite.number)}
                 <details>
-                  <summary>[{cite.number}] {cite.rel_path} · {cite.locator}</summary>
+                  <summary>
+                    <button class="cite-link" onclick={() => void openCitation(cite)}>
+                      [{cite.number}] {cite.rel_path} · {cite.locator} ↗
+                    </button>
+                  </summary>
                   <pre>{cite.preview}</pre>
                 </details>
               {/each}
@@ -61,6 +65,9 @@
     {/if}
   </div>
 
+  {#if app.warning}
+    <p class="warning">{app.warning}</p>
+  {/if}
   {#if app.error}
     <p class="error">{app.error}</p>
   {/if}
@@ -76,9 +83,13 @@
     ></textarea>
     <div class="composer-row">
       <span class="hint">Enter to send · Shift+Enter for a new line</span>
-      <button class="btn btn-primary" disabled={!input.trim() || busy} onclick={() => void send()}>
-        {busy ? '…' : 'Send'}
-      </button>
+      {#if app.streaming}
+        <button class="btn" onclick={() => void stopChat()}>Stop</button>
+      {:else}
+        <button class="btn btn-primary" disabled={!input.trim() || busy} onclick={() => void send()}>
+          Send
+        </button>
+      {/if}
     </div>
   </div>
 </section>
@@ -97,11 +108,12 @@
   .cites { margin-top: var(--sp-2); font-size: var(--fs-xs); }
   details { margin-top: var(--sp-0); }
   summary { cursor: pointer; color: var(--muted); }
+  .cite-link { padding: 0; background: transparent; color: var(--accent-fg); font-size: inherit; text-align: left; }
   pre { max-height: 180px; overflow: auto; padding: var(--sp-1); background: var(--surface-0); white-space: pre-wrap; }
   .empty { display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--muted); }
   .empty-title { margin: 0; color: var(--text); font-size: var(--fs-lg); }
   .empty-hint { margin: 0; font-size: var(--fs-sm); }
-  .error { margin: 0 var(--sp-2); color: var(--warn); font-size: var(--fs-xs); }
+  .error, .warning { margin: 0 var(--sp-2); color: var(--warn); font-size: var(--fs-xs); }
   .composer { margin: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface-1); }
   textarea { display: block; box-sizing: border-box; width: 100%; min-height: 52px; padding: var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--surface-0); color: var(--text); font: inherit; font-size: var(--fs-md); resize: vertical; }
   .composer-row { display: flex; align-items: center; justify-content: space-between; padding-top: var(--sp-2); }

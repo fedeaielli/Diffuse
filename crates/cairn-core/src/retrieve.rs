@@ -30,6 +30,10 @@ pub struct RetrievalOptions {
     pub graph: bool,
     pub fts_limit: usize,
     pub vector_limit: usize,
+    /// Abstain when no content word of the question appears in a candidate.
+    /// Hybrid retrieval always returns something, so lexical overlap is the
+    /// deterministic, model-independent abstention signal.
+    pub min_term_hits: usize,
 }
 
 impl Default for RetrievalOptions {
@@ -41,6 +45,7 @@ impl Default for RetrievalOptions {
             graph: true,
             fts_limit: 50,
             vector_limit: 50,
+            min_term_hits: 0,
         }
     }
 }
@@ -51,6 +56,9 @@ pub struct RetrievalHit {
     pub score: f64,
     pub vector_score: f32,
     pub fts_rank: Option<f64>,
+    /// BM25 from FTS5 (more negative = stronger match). Kept so callers can
+    /// abstain when lexical evidence is weak, not just rank-based.
+    pub fts_score: Option<f64>,
     pub via_graph: bool,
 }
 
@@ -74,6 +82,44 @@ pub fn sanitize_fts_query(query: &str) -> String {
     }
     terms.truncate(32);
     terms.join(" OR ")
+}
+
+/// Fold accents so `ragù` and `ragu` compare equal. Deliberately tiny: only
+/// the diacritics used by Italian, English and common code identifiers.
+fn fold(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ä' => 'a',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ò' | 'ó' | 'ô' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Content words only: stopwords would match nearly every chunk and defeat
+/// abstention. Stems of five characters tolerate inflection (`validates` →
+/// `valid`, matching `validate`) without becoming so short that they match
+/// unrelated text.
+pub fn content_terms(question: &str) -> Vec<String> {
+    const STOP: &[&str] = &[
+        "il", "lo", "la", "gli", "le", "un", "uno", "una", "di", "da", "del", "della", "dei",
+        "delle", "che", "come", "per", "con", "nel", "nella", "sul", "sulla", "qual", "quale",
+        "cosa", "si", "non", "mi", "ti", "ci", "vi", "sono", "è", "e", "ed", "o", "a", "al",
+        "alla", "in", "su", "what", "which", "how", "is", "are", "the", "an", "of", "on", "for",
+        "with", "to", "and", "or", "does", "do", "can", "why", "when", "where", "who", "about",
+        "it", "its", "from", "by", "as", "at", "be", "this", "that", "these", "those", "you",
+        "your", "my", "our", "first", "second", "page", "pagina",
+    ];
+    fold(question)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| t.len() >= 3 && !STOP.contains(t))
+        .map(|t| t.chars().take(5).collect())
+        .collect()
 }
 
 fn push_term(terms: &mut Vec<String>, seen: &mut HashSet<String>, token: &str) {
@@ -107,7 +153,7 @@ pub fn retrieve(
     if let Some(previous) = options.history.last() {
         full_question = format!("{previous}\n{question}");
     }
-    let query_vec = embedder.embed(&[full_question], true)?.remove(0);
+    let query_vec = embedder.embed(&[full_question.clone()], true)?.remove(0);
     let query_norm = query_vec.iter().map(|x| x * x).sum::<f32>().sqrt();
 
     let vectors = db.load_vectors(project_id, embedder.model_id(), embedder.dim())?;
@@ -126,15 +172,17 @@ pub fn retrieve(
         .collect();
 
     let fts = sanitize_fts_query(question);
-    let fts_ranks: Vec<(i64, usize)> = if fts.is_empty() {
+    let fts_results = if fts.is_empty() {
         Vec::new()
     } else {
         db.fts_search(&fts, options.fts_limit)?
-            .into_iter()
-            .enumerate()
-            .map(|(i, (id, _))| (id, i))
-            .collect()
     };
+    let fts_scores: BTreeMap<i64, f64> = fts_results.iter().copied().collect();
+    let fts_ranks: Vec<(i64, usize)> = fts_results
+        .into_iter()
+        .enumerate()
+        .map(|(i, (id, _))| (id, i))
+        .collect();
 
     let mut fused: BTreeMap<i64, f64> = BTreeMap::new();
     if options.mode != RetrievalMode::Fts {
@@ -200,10 +248,22 @@ pub fn retrieve(
                 .find(|(id, _)| *id == chunk.id)
                 .map(|(_, rank)| 1.0 / (60.0 + *rank as f64)),
             score: score_map_final.get(&chunk.id).copied().unwrap_or(0.0),
+            fts_score: fts_scores.get(&chunk.id).copied(),
             via_graph: via_graph.contains(&chunk.id),
             chunk,
         })
         .collect();
+    if options.min_term_hits > 0 {
+        let terms = content_terms(&full_question);
+        hits.retain(|hit| {
+            let text = fold(&hit.chunk.text);
+            terms
+                .iter()
+                .filter(|t| text.contains(t.as_str()))
+                .count()
+                >= options.min_term_hits
+        });
+    }
     hits.sort_by(|a, b| b.score.total_cmp(&a.score));
     Ok(hits)
 }
@@ -217,6 +277,54 @@ mod tests {
         assert_eq!(
             sanitize_fts_query("Che cos'è la fatturazione elettronica?"),
             "\"che\" OR \"cos\" OR \"è\" OR \"la\" OR fatturazione* OR elettronica*"
+        );
+    }
+
+    #[test]
+    fn content_terms_drop_stopwords_and_keep_stems() {
+        assert_eq!(content_terms("Come si cucina un ragù?"), vec!["cucin", "ragu"]);
+        assert_eq!(content_terms("Which function validates the recipient code?"), vec!
+            ["funct", "valid", "recip", "code"]);
+    }
+
+    #[test]
+    fn abstention_drops_hits_without_content_overlap() {
+        use crate::embed::{Embedder, FakeEmbedder};
+        use crate::model::{Chunk, LocatorKind};
+        let db = crate::Db::in_memory().unwrap();
+        let p = db.ensure_project(std::path::Path::new("/tmp")).unwrap();
+        let f = db
+            .upsert_file(p, "a.md", "h", 1, 1, "markdown", "v1", "indexed", None)
+            .unwrap();
+        let chunk = Chunk {
+            text: "fatturazione elettronica".into(),
+            tokens: 2,
+            start_line: None,
+            end_line: None,
+            page_start: None,
+            page_end: None,
+            locator_kind: LocatorKind::Lines,
+            locator_start: None,
+            locator_end: None,
+        };
+        let embedder = FakeEmbedder::new();
+        let vec = embedder.embed(&[chunk.text.clone()], false).unwrap().remove(0);
+        db.replace_content(f, &[chunk], &[vec], embedder.model_id(), embedder.dim())
+            .unwrap();
+        let options = RetrievalOptions {
+            min_term_hits: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            retrieve(&db, &embedder, p, "Qual è il formato XML della fattura?", &options)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            retrieve(&db, &embedder, p, "Come si cucina un ragù?", &options)
+                .unwrap()
+                .is_empty()
         );
     }
 

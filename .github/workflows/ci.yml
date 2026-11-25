@@ -20,9 +20,8 @@ jobs:
         run: cargo test --workspace
       - name: Build CLI
         run: cargo build --release -p cairn-cli
-      - name: Pin tokenizer hash
-        run: |
-          test "$(sha256sum models/intfloat--multilingual-e5-small/tokenizer.json | cut -d' ' -f1)" = "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39"
+      - name: Verify pinned model and ORT artifacts
+        run: python3 fixtures/eval/check_supply_chain.py
       - name: Retrieval pipeline gate (fake embedder)
         run: |
           rm -f /tmp/cairn-fake.db

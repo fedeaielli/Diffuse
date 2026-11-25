@@ -1,0 +1,17 @@
+{
+  "model": {
+    "repo": "intfloat/multilingual-e5-small",
+    "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+    "files": {
+      "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+      "config.json": "69137736cab8b8903a07fe8afaafdda25aac55415a12a55d1bffa9f581abf959",
+      "onnx/model.onnx": "ca456c06b3a9505ddfd9131408916dd79290368331e7d76bb621f1cba6bc8665"
+    }
+  },
+  "ort": {
+    "crate": "ort-sys 2.0.0-rc.15",
+    "runtime": "1.31.0",
+    "source": "https://cdn.pyke.io/0/pyke:ort-rs/ms@1.31.0/x86_64-unknown-linux-gnu.tar.lzma2",
+    "sha256": "02aac0d3b4927026292088986d7a377c657c88761b1c068be217a67b35447678"
+  }
+}

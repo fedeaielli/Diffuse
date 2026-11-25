@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { open } from '@tauri-apps/plugin-dialog'
 
 export const hasTauri = '__TAURI_INTERNALS__' in window
 
@@ -18,6 +17,13 @@ export type IndexStats = {
   errors: number
 }
 export type IndexProgress = { kind: string; rel_path: string; status: string }
+export type ChatDone = {
+  text: string
+  citations: Citation[]
+  truncated: boolean
+  prompt_tokens: number | null
+  warning: string | null
+}
 export type Message = { role: 'user' | 'assistant'; text: string; citations: Citation[] }
 
 export const app = $state({
@@ -28,6 +34,8 @@ export const app = $state({
   indexing: false,
   stats: null as IndexStats | null,
   error: '',
+  warning: '',
+  streaming: false,
 })
 
 if (!hasTauri) {
@@ -52,11 +60,16 @@ export async function loadProjects() {
 
 export async function addProject() {
   if (!hasTauri) return
-  const path = await open({ directory: true, multiple: false })
-  if (!path || typeof path !== 'string') return
-  const project = await invoke<Project>('add_project', { path })
+  // Rust opens the folder dialog and validates the path before it reaches us.
+  const project = await invoke<Project | null>('pick_project')
+  if (!project) return
   await loadProjects()
   await selectProject(project.id)
+}
+
+export async function openCitation(cite: Citation) {
+  if (!hasTauri || app.projectId === null) return
+  await invoke('open_path', { projectId: app.projectId, relPath: cite.rel_path })
 }
 
 export async function selectProject(id: number | null) {
@@ -99,18 +112,25 @@ export async function cancelIndex() {
 
 export async function ask(question: string) {
   if (app.projectId === null) return
+  app.messages.push({ role: 'user', text: question, citations: [] })
+  app.messages.push({ role: 'assistant', text: '', citations: [] })
   if (!hasTauri) {
-    app.messages.push({ role: 'user', text: question, citations: [] })
-    app.messages.push({ role: 'assistant', text: 'Preview only: start with `npm run tauri dev`.', citations: [] })
+    app.messages[app.messages.length - 1].text = 'Preview only: start with `npm run tauri dev`.'
     return
   }
-  app.messages.push({ role: 'user', text: question, citations: [] })
+  app.streaming = true
+  app.error = ''
+  app.warning = ''
   try {
-    const result = await invoke<AskResult>('ask', { projectId: app.projectId, question })
-    app.messages.push({ role: 'assistant', text: result.text, citations: result.citations })
+    await invoke('chat_stream', { projectId: app.projectId, question })
   } catch (e) {
     app.error = String(e)
+    app.streaming = false
   }
+}
+
+export async function stopChat() {
+  if (hasTauri) await invoke('cancel_chat')
 }
 
 export async function initApp() {
@@ -125,6 +145,19 @@ export async function initApp() {
     if (event.payload) app.stats = event.payload
     app.indexing = false
     if (app.projectId !== null) void selectProject(app.projectId)
+  })
+  await listen<string>('chat://token', (event) => {
+    const last = app.messages.at(-1)
+    if (last?.role === 'assistant') last.text += event.payload
+  })
+  await listen<ChatDone>('chat://done', (event) => {
+    const last = app.messages.at(-1)
+    if (last?.role === 'assistant') {
+      last.text = event.payload.text
+      last.citations = event.payload.citations
+    }
+    app.warning = event.payload.warning ?? ''
+    app.streaming = false
   })
   await loadProjects()
 }

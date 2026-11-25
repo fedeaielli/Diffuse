@@ -287,6 +287,7 @@ fn parser_version(kind: FileKind) -> &'static str {
 mod tests {
     use super::*;
     use crate::embed::FakeEmbedder;
+    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn tiny_chunker() -> Chunker {
@@ -318,6 +319,20 @@ mod tests {
         assert_eq!(stats.chunks, 0);
         assert_eq!(db.chunk_count(1).unwrap(), 0);
         std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_outside_the_project_are_never_indexed() {
+        let dir = std::env::temp_dir().join(format!("cairn-symlink-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", dir.join("escape.md")).unwrap();
+        let db = Db::in_memory().unwrap();
+        let stats = index_project(&db, &dir, &tiny_chunker(), &FakeEmbedder::new(), |_| {}).unwrap();
+        assert_eq!(stats.scanned, 0);
+        assert_eq!(stats.chunks, 0);
+        assert!(db.files(1).unwrap().is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
