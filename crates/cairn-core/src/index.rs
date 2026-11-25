@@ -46,7 +46,7 @@ struct Pending {
     size: i64,
     mtime: i64,
     kind: FileKind,
-    parser: &'static str,
+    parser: String,
     text: String,
     chunks: Vec<Chunk>,
     project_id: i64,
@@ -60,6 +60,9 @@ pub struct IndexOptions {
     pub max_file_size_mb: u64,
     /// Gitignore-style patterns; a match is skipped, never parsed.
     pub exclude: Vec<String>,
+    /// Images are indexed only when the caller passes a consented provider.
+    /// `None` keeps the old behaviour: listed as skipped, never uploaded.
+    pub vision: Option<crate::vision::VisionOptions>,
 }
 
 impl Default for IndexOptions {
@@ -67,6 +70,7 @@ impl Default for IndexOptions {
         Self {
             max_file_size_mb: 50,
             exclude: Vec::new(),
+            vision: None,
         }
     }
 }
@@ -168,9 +172,8 @@ pub fn index_project_with(
             continue;
         }
         let kind = crate::parse::kind_for(abs);
-        if kind == FileKind::Other || kind == FileKind::Image {
-            // Vision indexing is opt-in and lands in v1. Images are listed but
-            // never silently treated as indexed text.
+        if kind == FileKind::Other || (kind == FileKind::Image && options.vision.is_none()) {
+            // Images without consent stay listed as skipped, never uploaded.
             stats.skipped += 1;
             progress(IndexEvent::File {
                 rel_path: rel,
@@ -187,7 +190,10 @@ pub fn index_project_with(
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        let parser = parser_version(kind);
+        let parser = match (&options.vision, kind) {
+            (Some(vision), FileKind::Image) => format!("vision:v1:{}", vision.provider.model),
+            _ => parser_version(kind).to_string(),
+        };
         let previous = db.file(project_id, &rel)?;
         if previous
             .as_ref()
@@ -198,13 +204,24 @@ pub fn index_project_with(
             continue;
         }
 
-        let doc = match crate::parse::parse(&rel, abs) {
+        let parsed = match (&options.vision, kind) {
+            (Some(vision), FileKind::Image) => match crate::vision::describe_file(
+                &vision.provider,
+                abs,
+                vision,
+            ) {
+                Ok(text) => Ok(crate::model::RawDocument::new(rel.clone(), kind, text)),
+                Err(e) => Err(e.to_string()),
+            },
+            _ => crate::parse::parse(&rel, abs).map_err(|e| e.to_string()),
+        };
+        let doc = match parsed {
             Ok(doc) => doc,
             Err(e) => {
                 stats.errors += 1;
                 db.upsert_file(
-                    project_id, &rel, &hash, size as i64, mtime, kind.as_str(), parser,
-                    "error", Some(&format!("{e}")),
+                    project_id, &rel, &hash, size as i64, mtime, kind.as_str(), &parser,
+                    "error", Some(&e),
                 )?;
                 progress(IndexEvent::File {
                     rel_path: rel,
@@ -218,7 +235,7 @@ pub fn index_project_with(
             Err(e) => {
                 stats.errors += 1;
                 db.upsert_file(
-                    project_id, &rel, &hash, size as i64, mtime, kind.as_str(), parser,
+                    project_id, &rel, &hash, size as i64, mtime, kind.as_str(), &parser,
                     "error", Some(&format!("{e}")),
                 )?;
                 continue;
@@ -227,7 +244,7 @@ pub fn index_project_with(
         if chunks.is_empty() {
             stats.no_text += 1;
             let file_id = db.upsert_file(
-                project_id, &rel, &hash, size as i64, mtime, kind.as_str(), parser,
+                project_id, &rel, &hash, size as i64, mtime, kind.as_str(), &parser,
                 "no_text", Some("no extractable text (OCR is v1.1)"),
             )?;
             db.clear_content(file_id)?;
@@ -298,7 +315,7 @@ fn flush(
             item.size,
             item.mtime,
             item.kind.as_str(),
-            item.parser,
+            &item.parser,
             "indexed",
             None,
         )?;
@@ -387,6 +404,79 @@ mod tests {
         assert_eq!(stats.chunks, 0);
         assert!(db.files(1).unwrap().is_empty());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn images_index_only_with_vision_consent() {
+        use std::io::{BufRead, BufReader, Read, Write};
+        use std::net::TcpListener;
+
+        let dir = std::env::temp_dir().join(format!("cairn-vision-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let image = image::RgbImage::from_pixel(2, 2, image::Rgb([10, 20, 30]));
+        image
+            .save_with_format(dir.join("foto.png"), image::ImageFormat::Png)
+            .unwrap();
+
+        let db = Db::in_memory().unwrap();
+        let embedder = FakeEmbedder::new();
+        let stats = index_project(&db, &dir, &tiny_chunker(), &embedder, |_| {}).unwrap();
+        assert_eq!((stats.indexed, stats.skipped), (0, 1));
+        assert_eq!(db.chunk_count(1).unwrap(), 0);
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                if let Some(rest) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = rest.trim().parse().unwrap_or(0);
+                }
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body).unwrap();
+            assert!(String::from_utf8_lossy(&body).contains("data:image/png;base64,"));
+            let response =
+                r#"{"choices":[{"message":{"content":"fattura elettronica da OCR"}}]}"#;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                response.len(),
+                response
+            );
+        });
+        let provider = crate::chat::Provider {
+            base_url: format!("http://{addr}/v1"),
+            model: "vision-test".into(),
+            api_key: None,
+        };
+        let options = IndexOptions {
+            vision: Some(crate::vision::VisionOptions::new(provider, 5)),
+            ..Default::default()
+        };
+        let stats = index_project_with(
+            &db,
+            &dir,
+            &tiny_chunker(),
+            &embedder,
+            &options,
+            |_| {},
+            || false,
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!((stats.indexed, stats.errors), (1, 0));
+        assert!(db.chunk_count(1).unwrap() > 0);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

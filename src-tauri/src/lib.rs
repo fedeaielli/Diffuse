@@ -156,11 +156,9 @@ fn index_incremental(
     settings: &Settings,
 ) -> Result<IndexStats, String> {
     let database = db(app)?;
+    let project_id = database.ensure_project(root).map_err(|e| e.to_string())?;
     let chunker = chunker_for(app)?;
-    let options = cairn_core::IndexOptions {
-        max_file_size_mb: settings.index.max_file_size_mb,
-        exclude: settings.index.exclude.clone(),
-    };
+    let options = index_options(app, settings, project_id);
     let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
     let embedder = holder.get()?;
     holder.active.fetch_add(1, Ordering::Relaxed);
@@ -290,6 +288,60 @@ fn provider(app: &AppHandle) -> Option<cairn_core::chat::Provider> {
         model,
         api_key: api_key(),
     })
+}
+
+fn vision_options(
+    app: &AppHandle,
+    settings: &Settings,
+    project_id: i64,
+) -> Option<cairn_core::VisionOptions> {
+    let model = settings.provider.vision_model.trim();
+    if model.is_empty() {
+        return None;
+    }
+    let mut provider = provider(app)?;
+    if !settings.vision.allows(project_id, &provider.base_url) {
+        return None;
+    }
+    provider.model = model.to_string();
+    Some(cairn_core::VisionOptions::new(provider, 120))
+}
+
+fn index_options(app: &AppHandle, settings: &Settings, project_id: i64) -> cairn_core::IndexOptions {
+    cairn_core::IndexOptions {
+        max_file_size_mb: settings.index.max_file_size_mb,
+        exclude: settings.index.exclude.clone(),
+        vision: vision_options(app, settings, project_id),
+    }
+}
+
+#[tauri::command]
+fn vision_status(app: AppHandle, project_id: i64) -> Result<bool, String> {
+    let settings = load_settings(&app);
+    Ok(vision_options(&app, &settings, project_id).is_some())
+}
+
+#[tauri::command]
+fn vision_consent(app: AppHandle, project_id: i64, accepted: bool) -> Result<bool, String> {
+    let mut settings = load_settings(&app);
+    let key = project_id.to_string();
+    if accepted {
+        if settings.provider.vision_model.trim().is_empty() {
+            return Err("set a vision model first".into());
+        }
+        let provider = provider(&app).ok_or("configure the provider first")?;
+        let host = cairn_core::settings::host_key(&provider.base_url)
+            .ok_or("invalid provider base URL")?;
+        settings.vision.enabled = true;
+        settings.vision.consent.insert(key, host);
+    } else {
+        settings.vision.consent.remove(&key);
+    }
+    settings.clamp();
+    settings
+        .save(&Settings::path(&config_dir(&app)))
+        .map_err(|e| e.to_string())?;
+    Ok(vision_options(&app, &settings, project_id).is_some())
 }
 
 fn retrieval_options(settings: &Settings) -> RetrievalOptions {
@@ -494,10 +546,7 @@ async fn index_project(app: AppHandle, project_id: i64) -> Result<IndexStats, St
         .ok_or_else(|| "project not found".to_string())?;
     let chunker = chunker_for(&app)?;
     let settings = load_settings(&app);
-    let options = cairn_core::IndexOptions {
-        max_file_size_mb: settings.index.max_file_size_mb,
-        exclude: settings.index.exclude.clone(),
-    };
+    let options = index_options(&app, &settings, project_id);
     let holder = app.state::<Arc<EmbedderHolder>>().inner().clone();
     let embedder = holder.get()?;
     holder.active.fetch_add(1, Ordering::Relaxed);
@@ -1251,6 +1300,8 @@ pub fn run() {
             index_project,
             cancel_index,
             watch_project,
+            vision_status,
+            vision_consent,
             open_path,
             ask,
             chat_stream,

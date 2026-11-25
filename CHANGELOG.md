@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.1.0 — M6b: immagini via vision
+
+### Aggiunto
+
+- `cairn_core::vision`: richiesta non-streaming a un endpoint
+  OpenAI-compatibile con un prompt fisso; risposta sanificata (caratteri di
+  controllo rimossi, righe vuote compattate, cap 4000 caratteri).
+- Le immagini vengono decodificate e ri-codificate in PNG prima dell'invio:
+  EXIF, XMP, commenti e byte in coda non lasciano la macchina. Cap 10 MB.
+- Indicizzazione immagini: `IndexOptions.vision` è `None` di default, quindi
+  senza consenso l'immagine resta `skipped` e non viene mai letta per intero.
+  Con consenso il testo OCR diventa il contenuto del file e il parser è
+  `vision:v1:<modello>`, così cambiare modello forza il re-indice.
+- Comandi `vision_status` e `vision_consent`: il consenso è per progetto e
+  legato a `host:port`; cambiare provider o spegnere l'interruttore lo chiude.
+  UI nell'Indexing tab con avviso privacy.
+- Dipendenze `image` (solo png/jpeg/gif/webp, nessun codec video) e `base64`
+  per il data URL: nessuna delle due era già nel workspace.
+
+### Verificato
+
+- `cargo test --workspace`: 45 test core; `src-tauri`: 9 test.
+- Test core: immagine senza consenso → `skipped`, 0 chunk; con un provider
+  HTTP finto → 1 file indicizzato, testo OCR nei chunk; GIF multi-frame →
+  un solo PNG; cap dimensione e sanificazione; consenso invalidato da host e
+  progetto diversi.
+- E2E reale: app avviata con consenso per `/tmp/cairn-vision-project`, un PNG
+  e una nota. Il server finto ha ricevuto **una** richiesta con
+  `data:image/png;base64`, il DB ha `foto.png` `indexed` con parser
+  `vision:v1:vision-test`, chunk `OCR: fattura elettronica XML` e embedding.
+  `nota.md` indicizzato come testo. Nessuna richiesta senza consenso.
+
+### Non verificato
+
+- Provider vision reale (nessuna chiave): il formato della richiesta è quello
+  OpenAI-compatibile standard, ma la qualità OCR non è misurata.
+- Toggle UI cliccato a mano: il percorso backend è esercitato, il click no.
+- OCR di PDF scansionati resta v1.1.
+
+
 ## 0.1.0 — M4: watcher, cache vettoriale
 
 ### Aggiunto

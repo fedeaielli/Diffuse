@@ -1,11 +1,14 @@
 <script lang="ts">
   /// Sits inside a `<label class="field">`, so the row text toggles it and names
   /// it for screen readers; the native input stays focusable.
-  let { checked = $bindable(false) }: { checked?: boolean } = $props()
+  let {
+    checked = $bindable(false),
+    onchange,
+  }: { checked?: boolean; onchange?: (event: Event) => void } = $props()
 </script>
 
 <span class="check">
-  <input type="checkbox" bind:checked />
+  <input type="checkbox" bind:checked {onchange} />
   <svg viewBox="0 0 64 64" aria-hidden="true">
     <path
       class="path"

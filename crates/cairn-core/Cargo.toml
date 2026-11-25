@@ -19,9 +19,11 @@ libc = "0.2"
 
 [dependencies]
 fastembed = { version = "7", default-features = false, features = ["onnx", "hf-hub-rustls-tls", "ort-download-binaries-rustls-tls", "fancy-regex"] }
+base64 = "0.22"
 blake3 = "1"
 html2text = "0.2"
 ignore = "0.4"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 pdf-extract = "0.12"
 quick-xml = "0.37"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "blocking"] }

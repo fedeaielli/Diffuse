@@ -185,6 +185,16 @@ pub struct VisionSettings {
     pub consent: BTreeMap<String, String>,
 }
 
+impl VisionSettings {
+    /// Consent is per project *and* per endpoint. Disabling vision, switching
+    /// project or editing the base URL all close the gate.
+    pub fn allows(&self, project_id: i64, base_url: &str) -> bool {
+        self.enabled
+            && host_key(base_url)
+                .is_some_and(|host| self.consent.get(&project_id.to_string()) == Some(&host))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -344,6 +354,20 @@ mod tests {
         assert_eq!(host_key("https://example.com:8443/v1").as_deref(), Some("example.com:8443"));
         assert_ne!(host_key("http://h:11434/v1"), host_key("http://h:11435/v1"));
         assert_eq!(host_key("nonsense"), None);
+    }
+
+    #[test]
+    fn vision_consent_is_per_project_and_per_host() {
+        let mut vision = VisionSettings {
+            enabled: true,
+            ..Default::default()
+        };
+        vision.consent.insert("2".into(), "127.0.0.1:18080".into());
+        assert!(vision.allows(2, "http://127.0.0.1:18080/v1"));
+        assert!(!vision.allows(1, "http://127.0.0.1:18080/v1"));
+        assert!(!vision.allows(2, "http://127.0.0.1:18081/v1"));
+        vision.enabled = false;
+        assert!(!vision.allows(2, "http://127.0.0.1:18080/v1"));
     }
 
     #[test]

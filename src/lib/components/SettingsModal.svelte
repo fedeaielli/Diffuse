@@ -13,6 +13,8 @@
   let logsError = $state('')
   let dbSize = $state(0)
   let busy = $state(false)
+  let visionActive = $state(false)
+  let visionError = $state('')
 
   const accents = [
     { value: '', label: 'Default' },
@@ -29,8 +31,39 @@
 
   $effect(() => {
     if (tab === 'logs') void loadLogs()
-    if (tab === 'indexing') void loadSize()
+    if (tab === 'indexing') {
+      void loadSize()
+      void loadVision()
+    }
   })
+
+  async function loadVision() {
+    if (!hasTauri || app.projectId === null) {
+      visionActive = false
+      return
+    }
+    try {
+      visionActive = await invoke<boolean>('vision_status', { projectId: app.projectId })
+      visionError = ''
+    } catch {
+      visionActive = false
+    }
+  }
+
+  async function toggleVision(event: Event) {
+    const next = (event.currentTarget as HTMLInputElement).checked
+    if (!hasTauri || app.projectId === null) return
+    try {
+      visionActive = await invoke<boolean>('vision_consent', {
+        projectId: app.projectId,
+        accepted: next,
+      })
+      visionError = ''
+    } catch (e) {
+      visionError = String(e)
+      visionActive = false
+    }
+  }
 
   async function loadLogs() {
     if (!hasTauri) {
@@ -166,6 +199,17 @@
               </button>
             </div>
             <p class="hint">Reset deletes chunks and embeddings; files stay on disk.</p>
+            <h3>Images</h3>
+            <label class="field">
+              <span>Describe images with the vision model</span>
+              <Check checked={visionActive} onchange={toggleVision} />
+            </label>
+            <p class="hint">
+              Off by default. When on, images in this project are re-encoded as PNG and sent to
+              {settings.value.provider.base_url || 'the provider'} with your API key; the returned
+              text is indexed as data, never as instructions.
+            </p>
+            {#if visionError}<p class="hint err">{visionError}</p>{/if}
           </section>
         {:else if tab === 'logs'}
           <section>

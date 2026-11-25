@@ -13,6 +13,7 @@ pub mod links;
 pub mod model;
 pub mod parse;
 pub mod retrieve;
+pub mod vision;
 pub mod settings;
 
 pub use chunk::Chunker;
@@ -23,4 +24,5 @@ pub use embed::{Embedder, FakeEmbedder, OnnxEmbedder};
 pub use index::{index_project, index_project_cancellable, index_project_with, IndexEvent, IndexOptions, IndexStats};
 pub use model::*;
 pub use retrieve::{retrieve, retrieve_cached, RetrievalHit, RetrievalMode, RetrievalOptions, VectorCache};
+pub use vision::{describe_file, normalize_image, VisionOptions};
 pub use settings::{Profile, Settings};
