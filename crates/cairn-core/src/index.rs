@@ -1,0 +1,254 @@
+use crate::chunk::Chunker;
+use crate::db::Db;
+use crate::embed::{EmbedError, Embedder};
+use crate::links;
+use crate::model::{Chunk, FileKind};
+use std::path::Path;
+use std::time::Instant;
+
+#[derive(Debug, thiserror::Error)]
+pub enum IndexError {
+    #[error("db: {0}")]
+    Db(#[from] crate::db::DbError),
+    #[error("embed: {0}")]
+    Embed(#[from] EmbedError),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, IndexError>;
+
+#[derive(Debug, Clone)]
+pub enum IndexEvent {
+    File { rel_path: String, status: String },
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct IndexStats {
+    pub scanned: usize,
+    pub indexed: usize,
+    pub skipped: usize,
+    pub no_text: usize,
+    pub errors: usize,
+    pub chunks: usize,
+    pub elapsed_ms: u128,
+}
+
+struct Pending {
+    rel: String,
+    hash: String,
+    size: i64,
+    mtime: i64,
+    kind: FileKind,
+    parser: &'static str,
+    text: String,
+    chunks: Vec<Chunk>,
+    project_id: i64,
+}
+
+const EMBED_BATCH: usize = 512;
+
+pub fn index_project(
+    db: &Db,
+    root: &Path,
+    chunker: &Chunker,
+    embedder: &dyn Embedder,
+    progress: impl Fn(IndexEvent),
+) -> Result<IndexStats> {
+    let started = Instant::now();
+    let project_id = db.ensure_project(root)?;
+    let mut stats = IndexStats::default();
+    let mut keep = Vec::new();
+    let mut pending: Vec<Pending> = Vec::new();
+    let mut pending_chunks = 0usize;
+
+    let walker = ignore::WalkBuilder::new(root)
+        .hidden(true)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .follow_links(false)
+        .build();
+
+    for entry in walker {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        if !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        stats.scanned += 1;
+        let abs = entry.path();
+        let rel = match abs.strip_prefix(root) {
+            Ok(p) => p.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+        if size > 50 * 1024 * 1024 {
+            stats.skipped += 1;
+            continue;
+        }
+        let kind = crate::parse::kind_for(abs);
+        if kind == FileKind::Other || kind == FileKind::Image {
+            // Vision indexing is opt-in and lands in v1. Images are listed but
+            // never silently treated as indexed text.
+            stats.skipped += 1;
+            progress(IndexEvent::File {
+                rel_path: rel,
+                status: "skipped".into(),
+            });
+            continue;
+        }
+
+        let bytes = std::fs::read(abs)?;
+        let hash = blake3::hash(&bytes).to_hex().to_string();
+        let mtime = abs
+            .metadata()?
+            .modified()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let parser = parser_version(kind);
+        let previous = db.file(project_id, &rel)?;
+        if previous
+            .as_ref()
+            .is_some_and(|f| f.hash == hash && f.parser == parser)
+        {
+            keep.push(previous.unwrap().id);
+            stats.skipped += 1;
+            continue;
+        }
+
+        let doc = match crate::parse::parse(&rel, abs) {
+            Ok(doc) => doc,
+            Err(e) => {
+                stats.errors += 1;
+                db.upsert_file(
+                    project_id, &rel, &hash, size as i64, mtime, kind.as_str(), parser,
+                    "error", Some(&format!("{e}")),
+                )?;
+                progress(IndexEvent::File {
+                    rel_path: rel,
+                    status: "error".into(),
+                });
+                continue;
+            }
+        };
+        let chunks = match chunker.chunk(&doc) {
+            Ok(c) => c,
+            Err(e) => {
+                stats.errors += 1;
+                db.upsert_file(
+                    project_id, &rel, &hash, size as i64, mtime, kind.as_str(), parser,
+                    "error", Some(&format!("{e}")),
+                )?;
+                continue;
+            }
+        };
+        if chunks.is_empty() {
+            stats.no_text += 1;
+            let file_id = db.upsert_file(
+                project_id, &rel, &hash, size as i64, mtime, kind.as_str(), parser,
+                "no_text", Some("no extractable text (OCR is v1.1)"),
+            )?;
+            db.clear_content(file_id)?;
+            keep.push(file_id);
+            progress(IndexEvent::File {
+                rel_path: rel,
+                status: "no_text".into(),
+            });
+            continue;
+        }
+
+        pending_chunks += chunks.len();
+        pending.push(Pending {
+            rel,
+            hash,
+            size: size as i64,
+            mtime,
+            kind,
+            parser,
+            text: doc.text,
+            chunks,
+            project_id,
+        });
+        if pending_chunks >= EMBED_BATCH {
+            flush(db, embedder, &mut pending, &mut stats, &mut keep, &progress)?;
+            pending_chunks = 0;
+        }
+    }
+
+    flush(db, embedder, &mut pending, &mut stats, &mut keep, &progress)?;
+    db.resolve_edges(project_id)?;
+    db.delete_files(&db.orphan_file_ids(project_id, &keep)?)?;
+    db.bump_generation(project_id)?;
+    stats.elapsed_ms = started.elapsed().as_millis();
+    Ok(stats)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn flush(
+    db: &Db,
+    embedder: &dyn Embedder,
+    pending: &mut Vec<Pending>,
+    stats: &mut IndexStats,
+    keep: &mut Vec<i64>,
+    progress: &impl Fn(IndexEvent),
+) -> Result<()> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let texts: Vec<String> = pending
+        .iter()
+        .flat_map(|p| p.chunks.iter().map(|c| c.text.clone()))
+        .collect();
+    let vectors = embedder.embed(&texts, false)?;
+    let mut cursor = 0;
+    for item in pending.drain(..) {
+        let n = item.chunks.len();
+        let file_id = db.upsert_file(
+            item.project_id,
+            &item.rel,
+            &item.hash,
+            item.size,
+            item.mtime,
+            item.kind.as_str(),
+            item.parser,
+            "indexed",
+            None,
+        )?;
+        db.replace_content(
+            file_id,
+            &item.chunks,
+            &vectors[cursor..cursor + n],
+            embedder.model_id(),
+            embedder.dim(),
+        )?;
+        cursor += n;
+
+        let mut edges = links::extract(&item.text, item.kind);
+        for edge in &mut edges {
+            edge.src_path = item.rel.clone();
+        }
+        db.set_edges(item.project_id, file_id, &edges)?;
+        keep.push(file_id);
+        stats.indexed += 1;
+        stats.chunks += n;
+        progress(IndexEvent::File {
+            rel_path: item.rel,
+            status: "indexed".into(),
+        });
+    }
+    Ok(())
+}
+
+fn parser_version(kind: FileKind) -> &'static str {
+    match kind {
+        FileKind::Pdf => "pdf-extract:v1",
+        FileKind::Docx | FileKind::Odt => "zip-xml:v1",
+        FileKind::Epub => "epub:v1",
+        FileKind::Html => "html2text:v1",
+        _ => "text:v1",
+    }
+}

@@ -1,0 +1,39 @@
+{
+  "date": "2026-11-25",
+  "machine": "Arch Linux x86_64, 20 logical cores, rustc 1.100.0",
+  "model": "intfloat/multilingual-e5-small:onnx (fastembed 7.8.0, ONNX Runtime)",
+  "chunk_max_tokens": 320,
+  "embed_batch_chunks": 512,
+  "gate": {
+    "recall_at_5": 0.8,
+    "mrr": 0.6,
+    "latency_p95_ms": 300,
+    "throughput_chunks_per_s": 15.0,
+    "max_chunk_tokens": 500,
+    "panics": 0
+  },
+  "measured": {
+    "recall_at_5": 1.0,
+    "mrr": 0.8516666666666666,
+    "latency_p50_ms": 31,
+    "latency_p95_ms": 48,
+    "throughput_chunks_per_s": 15.2,
+    "indexed_chunks": 600,
+    "index_elapsed_ms": 39481,
+    "max_chunk_tokens": 142,
+    "panics": 0,
+    "peak_rss": "not measured"
+  },
+  "decision": "ONNX is the v1 embedding runtime. Candle CPU reached 2.1 chunks/s on the same 200-file corpus and is kept only as a benchmark reference in cairn-core. Packaging must bundle the ONNX Runtime shared library on Linux and Windows.",
+  "per_category": {
+    "code": { "recall_at_5": 1.0, "mrr": 0.875 },
+    "docx": { "recall_at_5": 1.0, "mrr": 1.0 },
+    "epub": { "recall_at_5": 1.0, "mrr": 1.0 },
+    "follow-up": { "recall_at_5": 1.0, "mrr": 0.611111111111111 },
+    "fts": { "recall_at_5": 1.0, "mrr": 1.0 },
+    "graph": { "recall_at_5": 1.0, "mrr": 0.35 },
+    "lexical": { "recall_at_5": 1.0, "mrr": 1.0 },
+    "pdf": { "recall_at_5": 1.0, "mrr": 1.0 },
+    "semantic": { "recall_at_5": 1.0, "mrr": 1.0 }
+  }
+}

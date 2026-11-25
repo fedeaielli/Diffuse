@@ -1,0 +1,20 @@
+/target/
+node_modules
+dist
+*.log
+
+# Local Cairn state
+*.db
+*.db-wal
+*.db-shm
+models/
+data/
+
+# Editors and OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+
+# opencode local state
+.opencode/

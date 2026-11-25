@@ -1,0 +1,500 @@
+use crate::model::{Chunk, Edge, LocatorKind};
+use rusqlite::{params, Connection, OptionalExtension, Result as SqlResult};
+use std::path::Path;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DbError {
+    #[error("database: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, DbError>;
+
+const SCHEMA: &str = r#"
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+
+CREATE TABLE IF NOT EXISTS projects (
+    id    INTEGER PRIMARY KEY,
+    path  TEXT NOT NULL UNIQUE,
+    name  TEXT NOT NULL,
+    added_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+
+CREATE TABLE IF NOT EXISTS files (
+    id       INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    rel_path TEXT NOT NULL,
+    hash     TEXT NOT NULL,
+    size     INTEGER NOT NULL,
+    mtime    INTEGER NOT NULL,
+    kind     TEXT NOT NULL,
+    parser   TEXT NOT NULL,
+    status   TEXT NOT NULL,
+    error    TEXT,
+    UNIQUE(project_id, rel_path)
+);
+
+CREATE TABLE IF NOT EXISTS chunks (
+    id          INTEGER PRIMARY KEY,
+    file_id     INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    ordinal     INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    tokens      INTEGER NOT NULL,
+    start_line  INTEGER,
+    end_line    INTEGER,
+    page_start  INTEGER,
+    page_end    INTEGER,
+    locator_kind TEXT NOT NULL,
+    locator_start INTEGER,
+    locator_end  INTEGER
+);
+CREATE INDEX IF NOT EXISTS chunks_file ON chunks(file_id, ordinal);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+    text, content='chunks', content_rowid='id',
+    tokenize = 'unicode61 remove_diacritics 2 tokenchars ''_'''
+);
+CREATE TRIGGER IF NOT EXISTS chunks_ai AFTER INSERT ON chunks BEGIN
+    INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+END;
+CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
+    INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text);
+END;
+CREATE TRIGGER IF NOT EXISTS chunks_au AFTER UPDATE ON chunks BEGIN
+    INSERT INTO chunks_fts(chunks_fts, rowid, text) VALUES('delete', old.id, old.text);
+    INSERT INTO chunks_fts(rowid, text) VALUES (new.id, new.text);
+END;
+
+CREATE TABLE IF NOT EXISTS embeddings (
+    chunk_id INTEGER PRIMARY KEY REFERENCES chunks(id) ON DELETE CASCADE,
+    model    TEXT NOT NULL,
+    dim      INTEGER NOT NULL,
+    norm     REAL NOT NULL,
+    vec      BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS edges (
+    id          INTEGER PRIMARY KEY,
+    project_id  INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    src_file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    dst_path    TEXT NOT NULL,
+    dst_file_id INTEGER REFERENCES files(id) ON DELETE SET NULL,
+    kind        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS edges_project ON edges(project_id);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"#;
+
+pub struct Db {
+    conn: Connection,
+}
+
+#[derive(Debug, Clone)]
+pub struct FileRow {
+    pub id: i64,
+    pub hash: String,
+    pub size: i64,
+    pub mtime: i64,
+    pub parser: String,
+}
+
+impl Db {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn })
+    }
+
+    pub fn in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Self { conn })
+    }
+
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn ensure_project(&self, root: &Path) -> Result<i64> {
+        let canonical = std::fs::canonicalize(root)?;
+        let path = canonical.to_string_lossy();
+        let name = canonical
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string());
+        self.conn.execute(
+            "INSERT INTO projects(path, name) VALUES(?1, ?2) ON CONFLICT(path) DO NOTHING",
+            params![path, name],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT id FROM projects WHERE path=?1",
+            params![path],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn file(&self, project_id: i64, rel_path: &str) -> Result<Option<FileRow>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, hash, size, mtime, parser FROM files WHERE project_id=?1 AND rel_path=?2",
+                params![project_id, rel_path],
+                |row| {
+                    Ok(FileRow {
+                        id: row.get(0)?,
+                        hash: row.get(1)?,
+                        size: row.get(2)?,
+                        mtime: row.get(3)?,
+                        parser: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn upsert_file(
+        &self,
+        project_id: i64,
+        rel_path: &str,
+        hash: &str,
+        size: i64,
+        mtime: i64,
+        kind: &str,
+        parser: &str,
+        status: &str,
+        error: Option<&str>,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO files(project_id, rel_path, hash, size, mtime, kind, parser, status, error)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)
+             ON CONFLICT(project_id, rel_path) DO UPDATE SET
+               hash=excluded.hash, size=excluded.size, mtime=excluded.mtime,
+               kind=excluded.kind, parser=excluded.parser, status=excluded.status,
+               error=excluded.error",
+            params![
+                project_id, rel_path, hash, size, mtime, kind, parser, status, error
+            ],
+        )?;
+        Ok(self.conn.query_row(
+            "SELECT id FROM files WHERE project_id=?1 AND rel_path=?2",
+            params![project_id, rel_path],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Replaces a file's chunks and vectors. Triggers keep FTS5 in sync.
+    pub fn replace_content(
+        &self,
+        file_id: i64,
+        chunks: &[Chunk],
+        vectors: &[Vec<f32>],
+        model: &str,
+        dim: usize,
+    ) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM chunks WHERE file_id=?1", params![file_id])?;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO chunks(file_id, ordinal, text, tokens, start_line, end_line,
+                                    page_start, page_end, locator_kind, locator_start, locator_end)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            )?;
+            for (i, chunk) in chunks.iter().enumerate() {
+                stmt.execute(params![
+                    file_id,
+                    i as i64,
+                    chunk.text,
+                    chunk.tokens as i64,
+                    chunk.start_line.map(|n| n as i64),
+                    chunk.end_line.map(|n| n as i64),
+                    chunk.page_start.map(|n| n as i64),
+                    chunk.page_end.map(|n| n as i64),
+                    chunk.locator_kind.as_str(),
+                    chunk.locator_start.map(|n| n as i64),
+                    chunk.locator_end.map(|n| n as i64),
+                ])?;
+            }
+        }
+        let ids: Vec<i64> = {
+            let mut stmt = tx.prepare("SELECT id FROM chunks WHERE file_id=?1 ORDER BY ordinal")?;
+            stmt.query_map(params![file_id], |row| row.get(0))?
+                .collect::<SqlResult<_>>()?
+        };
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO embeddings(chunk_id, model, dim, norm, vec) VALUES(?1,?2,?3,?4,?5)",
+            )?;
+            for (id, vec) in ids.iter().zip(vectors.iter()) {
+                let norm = vec.iter().map(|x| x * x).sum::<f32>().sqrt();
+                let bytes: Vec<u8> = vec.iter().flat_map(|x| x.to_le_bytes()).collect();
+                stmt.execute(params![id, model, dim as i64, norm, bytes])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn clear_content(&self, file_id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM chunks WHERE file_id=?1", params![file_id])?;
+        Ok(())
+    }
+
+    pub fn set_edges(&self, project_id: i64, file_id: i64, edges: &[Edge]) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM edges WHERE src_file_id=?1", params![file_id])?;
+        let mut stmt = self.conn.prepare(
+            "INSERT INTO edges(project_id, src_file_id, dst_path, kind) VALUES(?1,?2,?3,?4)",
+        )?;
+        for edge in edges {
+            stmt.execute(params![
+                project_id,
+                file_id,
+                edge.dst_path,
+                edge.kind.as_str()
+            ])?;
+        }
+        Ok(())
+    }
+
+    /// Resolves stored paths against current files. Called after an index pass,
+    /// so a newly added target lights up edges created earlier.
+    pub fn resolve_edges(&self, project_id: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE edges SET dst_file_id = (
+                SELECT f.id FROM files f
+                WHERE f.project_id=edges.project_id
+                  AND (f.rel_path = edges.dst_path OR f.rel_path = edges.dst_path || '.md'
+                       OR f.rel_path = 'docs/' || edges.dst_path || '.md')
+                LIMIT 1
+             ) WHERE project_id=?1",
+            params![project_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn bump_generation(&self, project_id: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta(key,value) VALUES('generation:' || ?1, '1')
+             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+            params![project_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn generation(&self, project_id: i64) -> Result<i64> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM meta WHERE key='generation:' || ?1",
+                params![project_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|v| v.parse().ok()).unwrap_or(0))
+    }
+
+    pub fn load_vectors(
+        &self,
+        project_id: i64,
+        model: &str,
+        dim: usize,
+    ) -> Result<Vec<(i64, Vec<f32>, f32)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.chunk_id, e.vec, e.norm FROM embeddings e
+             JOIN chunks c ON c.id=e.chunk_id
+             JOIN files f ON f.id=c.file_id
+             WHERE f.project_id=?1 AND e.model=?2 AND e.dim=?3",
+        )?;
+        let rows = stmt.query_map(params![project_id, model, dim as i64], |row| {
+            let id: i64 = row.get(0)?;
+            let bytes: Vec<u8> = row.get(1)?;
+            let norm: f32 = row.get(2)?;
+            let vec = bytes
+                .chunks_exact(4)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .collect();
+            Ok((id, vec, norm))
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn fetch_chunks(&self, ids: &[i64]) -> Result<Vec<crate::model::ChunkRow>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = vec!["?"; ids.len()].join(",");
+        let sql = format!(
+            "SELECT c.id, c.file_id, f.rel_path, c.ordinal, c.text,
+                    c.page_start, c.page_end, c.locator_kind, c.locator_start, c.locator_end
+             FROM chunks c JOIN files f ON f.id=c.file_id
+             WHERE c.id IN ({placeholders})"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let params: Vec<&dyn rusqlite::ToSql> =
+            ids.iter().map(|id| id as &dyn rusqlite::ToSql).collect();
+        let rows = stmt.query_map(params.as_slice(), |row| {
+            let page_start: Option<i64> = row.get(5)?;
+            let page_end: Option<i64> = row.get(6)?;
+            let loc_start: Option<i64> = row.get(8)?;
+            let loc_end: Option<i64> = row.get(9)?;
+            let kind = LocatorKind::parse(&row.get::<_, String>(7)?);
+            let locator = kind.label(
+                page_start.map(|n| n as usize),
+                page_end.map(|n| n as usize),
+                None,
+                None,
+                loc_start.map(|n| n as usize),
+                loc_end.map(|n| n as usize),
+            );
+            Ok(crate::model::ChunkRow {
+                id: row.get(0)?,
+                file_id: row.get(1)?,
+                rel_path: row.get(2)?,
+                ordinal: row.get(3)?,
+                text: row.get(4)?,
+                page_start: page_start.map(|n| n as usize),
+                page_end: page_end.map(|n| n as usize),
+                locator,
+            })
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    /// BM25 over sanitised, OR-joined tokens. `rowid` is the chunk id because
+    /// chunks_fts is an external-content table over `chunks`.
+    pub fn fts_search(&self, match_query: &str, limit: usize) -> Result<Vec<(i64, f64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT rowid, bm25(chunks_fts) AS rank FROM chunks_fts
+             WHERE chunks_fts MATCH ?1 ORDER BY rank LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![match_query, limit as i64], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn linked_file_ids(&self, project_id: i64, file_ids: &[i64]) -> Result<Vec<i64>> {
+        if file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = vec!["?"; file_ids.len()].join(",");
+        let sql = format!(
+            "SELECT DISTINCT dst_file_id FROM edges
+             WHERE project_id=? AND src_file_id IN ({placeholders})
+               AND dst_file_id IS NOT NULL
+             UNION
+             SELECT DISTINCT src_file_id FROM edges
+             WHERE project_id=? AND dst_file_id IN ({placeholders})
+               AND kind IN ('link','wikilink','image') LIMIT 8"
+        );
+        let mut params: Vec<i64> = vec![project_id];
+        params.extend_from_slice(file_ids);
+        params.push(project_id);
+        params.extend_from_slice(file_ids);
+        let refs: Vec<&dyn rusqlite::ToSql> =
+            params.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(refs.as_slice(), |row| row.get(0))?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn chunk_ids_for_files(&self, file_ids: &[i64]) -> Result<Vec<i64>> {
+        if file_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let placeholders = vec!["?"; file_ids.len()].join(",");
+        let sql = format!("SELECT id FROM chunks WHERE file_id IN ({placeholders})");
+        let mut stmt = self.conn.prepare(&sql)?;
+        let refs: Vec<&dyn rusqlite::ToSql> = file_ids
+            .iter()
+            .map(|v| v as &dyn rusqlite::ToSql)
+            .collect();
+        let rows = stmt.query_map(refs.as_slice(), |row| row.get(0))?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn orphan_file_ids(&self, project_id: i64, keep: &[i64]) -> Result<Vec<i64>> {
+        if keep.is_empty() {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id FROM files WHERE project_id=?1")?;
+            return Ok(stmt
+                .query_map(params![project_id], |row| row.get(0))?
+                .collect::<SqlResult<_>>()?);
+        }
+        let placeholders = vec!["?"; keep.len()].join(",");
+        let sql = format!(
+            "SELECT id FROM files WHERE project_id=?1 AND id NOT IN ({placeholders})"
+        );
+        let mut params: Vec<i64> = vec![project_id];
+        params.extend_from_slice(keep);
+        let refs: Vec<&dyn rusqlite::ToSql> =
+            params.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(refs.as_slice(), |row| row.get(0))?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn delete_files(&self, ids: &[i64]) -> Result<()> {
+        for id in ids {
+            self.conn
+                .execute("DELETE FROM files WHERE id=?1", params![id])?;
+        }
+        Ok(())
+    }
+
+    pub fn status_counts(&self, project_id: i64) -> Result<Vec<(String, i64)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT status, count(*) FROM files WHERE project_id=?1 GROUP BY status",
+        )?;
+        let rows = stmt.query_map(params![project_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<SqlResult<_>>()?)
+    }
+
+    pub fn chunk_count(&self, project_id: i64) -> Result<i64> {
+        Ok(self.conn.query_row(
+            "SELECT count(*) FROM chunks c JOIN files f ON f.id=c.file_id WHERE f.project_id=?1",
+            params![project_id],
+            |row| row.get(0),
+        )?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fts_triggers_keep_index_in_sync() {
+        let db = Db::in_memory().unwrap();
+        let p = db.ensure_project(Path::new("/tmp")).unwrap();
+        let f = db
+            .upsert_file(p, "a.md", "h", 1, 1, "markdown", "v1", "indexed", None)
+            .unwrap();
+        let chunk = Chunk {
+            text: "fatturazione elettronica".into(),
+            tokens: 3,
+            start_line: Some(1),
+            end_line: Some(1),
+            page_start: None,
+            page_end: None,
+            locator_kind: LocatorKind::Lines,
+            locator_start: None,
+            locator_end: None,
+        };
+        db.replace_content(f, &[chunk.clone()], &[vec![1.0, 0.0]], "fake", 2)
+            .unwrap();
+        assert_eq!(db.fts_search("fattur*", 10).unwrap().len(), 1);
+        db.clear_content(f).unwrap();
+        assert!(db.fts_search("fattur*", 10).unwrap().is_empty());
+    }
+}
