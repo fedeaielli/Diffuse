@@ -44,5 +44,9 @@ describe('theme contrast', () => {
         expect(contrast(vars[token], vars['--surface-1']), `${name} ${token}`).toBeGreaterThan(4.5)
       }
     })
+
+    it(`${name} keeps raised controls on a distinct surface`, () => {
+      expect(vars['--surface-3'], `${name} --surface-3`).not.toBe(vars['--surface-1'])
+    })
   }
 })

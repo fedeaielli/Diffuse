@@ -15,16 +15,14 @@
   color-scheme: dark;
 
   /* Warm Graphite: editor, side panels, controls and overlays. */
+  /* In light themes panels sit below the page, in dark themes above it: the
+     direction flips, the relationship (one step from the page) does not. */
   --surface-0: #1c1a18;
   --surface-1: #23211e;
   --surface-2: #2b2824;
   --surface-3: #35312c;
   /* Window chrome and the floor behind floating panels. */
   --surface-base: #171513;
-  --editor-surface: #131110;
-  /* Same plane as the side panel: the strip belongs to the chrome, not to the
-     page the open tab leads to. */
-  --tabstrip-bg: var(--surface-1);
 
   --text: #d8d3ca;
   --muted: #a39d93;
@@ -141,8 +139,6 @@
   --surface-2: #e8e3d7;
   --surface-3: #fffdf8;
   --surface-base: #f4f1ea;
-  --editor-surface: #eeeade;
-  --tabstrip-bg: var(--surface-1);
 
   --text: #24211d;
   --muted: #676257;
@@ -176,10 +172,8 @@
   --surface-0: #000000;
   --surface-1: #0a0a0a;
   --surface-2: #1a1a1a;
-  --surface-3: #0a0a0a;
+  --surface-3: #262626;
   --surface-base: #000000;
-  --editor-surface: #000000;
-  --tabstrip-bg: var(--surface-1);
 
   --text: #ffffff;
   --muted: #d4d4d4;
