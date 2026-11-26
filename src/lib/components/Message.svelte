@@ -102,6 +102,9 @@
   .message.user {
     align-items: flex-end;
   }
+  .message:not(.user) {
+    align-items: flex-start;
+  }
   .who {
     color: var(--muted);
     font-size: var(--fs-xs);
@@ -118,13 +121,22 @@
   .content.plain {
     white-space: pre-wrap;
   }
-  /* Only the question is a bubble; an answer is prose, not a form field. */
+  /* The question is an accent bubble; the answer a grey one, so the two read
+     as a conversation without turning the answer into a form field. */
   .user .content {
     width: auto;
     padding: var(--sp-2) var(--sp-3);
     border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
     border-radius: var(--r-md);
     background: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
+  }
+  .message:not(.user) .content {
+    width: fit-content;
+    max-width: min(100%, 72ch);
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
   }
   .caret {
     display: inline-block;
@@ -226,6 +238,9 @@
     color: var(--muted);
   }
   .md :global(table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
     margin: 0 0 var(--sp-2);
     border-collapse: collapse;
     font-size: var(--fs-sm);

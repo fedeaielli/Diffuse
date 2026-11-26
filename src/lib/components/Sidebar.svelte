@@ -2,7 +2,8 @@
   import ChatsPanel from './ChatsPanel.svelte'
   import ProjectsPanel from './ProjectsPanel.svelte'
   import FilesPanel from './FilesPanel.svelte'
-  import { ui } from '../stores/ui.svelte'
+  import Icon from './Icon.svelte'
+  import { ui, toggleSidebar } from '../stores/ui.svelte'
 
   const TITLES = {
     chats: 'Chats',
@@ -14,6 +15,15 @@
 <aside class="panel">
   <div class="head">
     <span>{TITLES[ui.activeView]}</span>
+    <button
+      type="button"
+      class="icon-btn"
+      aria-label="Hide sidebar (Ctrl+B)"
+      title="Hide sidebar (Ctrl+B)"
+      onclick={toggleSidebar}
+    >
+      <Icon name="panel-left" size={14} />
+    </button>
   </div>
   <div class="scroll">
     {#if ui.activeView === 'chats'}

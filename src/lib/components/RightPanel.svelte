@@ -66,15 +66,16 @@
 
 <aside class="panel" aria-label="RAG settings">
   <div class="head">
-    <span>RAG</span>
     <button
       type="button"
       class="icon-btn"
       aria-label="Hide RAG panel (Ctrl+Shift+B)"
+      title="Hide RAG panel (Ctrl+Shift+B)"
       onclick={toggleRightPanel}
     >
-      <Icon name="x" size={14} />
+      <Icon name="panel-right" size={14} />
     </button>
+    <span>RAG</span>
   </div>
 
   <div class="scroll">
@@ -213,7 +214,7 @@
     justify-content: space-between;
     box-sizing: border-box;
     min-height: var(--h-tabbar);
-    padding: 0 var(--sp-1) 0 var(--sp-25);
+    padding: 0 var(--sp-25) 0 var(--sp-1);
     border-bottom: 1px solid var(--border);
     color: var(--muted);
     font-size: var(--fs-xs);
