@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
+  import ProjectsMenu from './ProjectsMenu.svelte'
   import { chats, createChat, deleteChat, globalChats, renameChat, selectChat } from '../stores/chats.svelte'
 
   let editing = $state<number | null>(null)
@@ -44,6 +45,7 @@
 <div class="head">
   <button type="button" class="new" onclick={() => void createChat(null)}>New chat</button>
 </div>
+<ProjectsMenu />
 
 {#if items.length === 0}
   <div class="empty">

@@ -1,6 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { pushToast } from './toasts.svelte'
-import { getActiveProject } from './projects.svelte'
 import { ui } from './ui.svelte'
 
 export interface Chat {
@@ -291,9 +290,9 @@ async function finish(chatId: number) {
   await loadChats()
 }
 
-/// A new chat inherits the active project scope, or is global.
+/// A new chat inherits the current chat's scope, or is global.
 export async function newChatForScope() {
-  return createChat(getActiveProject()?.id ?? null)
+  return createChat(getActiveChat()?.projectId ?? null)
 }
 
 export async function askAboutFile(projectId: number, relPath: string) {

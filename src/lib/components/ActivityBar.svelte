@@ -21,19 +21,6 @@
   <button
     type="button"
     class="item"
-    class:active={ui.activeView === 'projects'}
-    class:open={ui.sidebarOpen}
-    use:tip={'Projects'}
-    aria-label="Projects"
-    aria-pressed={ui.activeView === 'projects' && ui.sidebarOpen}
-    onclick={() => selectView('projects')}
-  >
-    <Icon name="layers" size={20} />
-  </button>
-
-  <button
-    type="button"
-    class="item"
     class:active={ui.activeView === 'files'}
     class:open={ui.sidebarOpen}
     use:tip={'Files'}

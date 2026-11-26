@@ -1,13 +1,11 @@
 <script lang="ts">
   import ChatsPanel from './ChatsPanel.svelte'
-  import ProjectsPanel from './ProjectsPanel.svelte'
   import FilesPanel from './FilesPanel.svelte'
   import Icon from './Icon.svelte'
   import { ui, toggleSidebar } from '../stores/ui.svelte'
 
   const TITLES = {
     chats: 'Chats',
-    projects: 'Projects',
     files: 'Files',
   } as const
 </script>
@@ -28,8 +26,6 @@
   <div class="scroll">
     {#if ui.activeView === 'chats'}
       <ChatsPanel />
-    {:else if ui.activeView === 'projects'}
-      <ProjectsPanel />
     {:else}
       <FilesPanel />
     {/if}

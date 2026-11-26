@@ -15,6 +15,10 @@ const RRF_K: f32 = 60.0;
 /// Six characters: five conflates "recipe" with "reciprocal", which let a
 /// real off-topic vector hit pass the abstention filter.
 const STEM_CHARS: usize = 6;
+/// Two chunks per file keep one generated file from filling the whole prompt.
+/// ponytail: fixed cap, no MMR; raise it if an eval question needs more chunks
+/// from the same file.
+const MAX_PER_FILE: usize = 2;
 
 /// Natural language becomes OR-joined tokens; a long token gets a prefix so
 /// "deployment" still finds "deploy". The raw question never reaches MATCH.
@@ -147,8 +151,29 @@ pub fn search(
             .total_cmp(&a.score)
             .then_with(|| a.chunk_id.cmp(&b.chunk_id))
     });
-    hits.truncate(opts.top_k as usize);
-    Ok(hits)
+    Ok(diversify(hits, opts.top_k))
+}
+
+/// Keeps the best chunk of each file first. Only when distinct files do not
+/// fill the budget are the remaining chunks used, so a one-file project keeps
+/// all of its context.
+fn diversify(hits: Vec<Hit>, top_k: u32) -> Vec<Hit> {
+    let mut counts: HashMap<(i64, String), usize> = HashMap::new();
+    let mut kept = Vec::with_capacity(hits.len());
+    let mut overflow = Vec::new();
+    for hit in hits {
+        let key = (hit.project_id, hit.rel_path.clone());
+        let count = counts.entry(key).or_default();
+        if *count < MAX_PER_FILE {
+            *count += 1;
+            kept.push(hit);
+        } else {
+            overflow.push(hit);
+        }
+    }
+    kept.extend(overflow);
+    kept.truncate(top_k as usize);
+    kept
 }
 
 /// Stopword-free, accent-folded, six-character stems. Used on the FTS list
@@ -300,6 +325,44 @@ mod tests {
         let mut on_topic = hit();
         retain_content_terms(&mut on_topic, &content_terms("rank fusion"), 1);
         assert_eq!(on_topic.len(), 1);
+    }
+
+    fn hit(chunk_id: i64, rel_path: &str, project_id: i64) -> Hit {
+        Hit {
+            chunk_id,
+            text: "text".into(),
+            locator: "L1".into(),
+            project_id,
+            rel_path: rel_path.into(),
+            project_name: "demo".into(),
+            score: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_dominant_file_does_not_crowd_out_other_files() {
+        let mut hits: Vec<Hit> = (1..9).map(|id| hit(id, "generated.ts", 1)).collect();
+        hits.push(hit(9, "package.json", 1));
+        let kept = diversify(hits, 3);
+        assert_eq!(kept.len(), 3);
+        assert_eq!(kept.iter().filter(|h| h.rel_path == "generated.ts").count(), 2);
+        assert_eq!(kept[2].rel_path, "package.json");
+    }
+
+    #[test]
+    fn a_one_file_project_backfills_its_chunks() {
+        let hits: Vec<Hit> = (1..5).map(|id| hit(id, "single.md", 1)).collect();
+        let kept = diversify(hits, 3);
+        assert_eq!(
+            kept.iter().map(|h| h.chunk_id).collect::<Vec<_>>(),
+            vec![1, 2, 3]
+        );
+    }
+
+    #[test]
+    fn the_same_path_in_two_projects_counts_separately() {
+        let hits = vec![hit(1, "a.md", 1), hit(2, "a.md", 1), hit(3, "a.md", 2)];
+        assert_eq!(diversify(hits, 3).len(), 3);
     }
 
     fn seed(dir: &std::path::Path) -> (Db, crate::model::Project) {

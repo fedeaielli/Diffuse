@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { indexState } from './index.svelte'
 import { pushToast } from './toasts.svelte'
 import { confirmDialog } from './confirm.svelte'
+import { chats, loadChats } from './chats.svelte'
 
 export interface Project {
   id: number
@@ -90,6 +91,14 @@ export async function removeProject(id: number) {
     await invoke('project_remove', { projectId: id })
     delete projects.files[id]
     await loadProjects()
+    // The DB cascades the chats; the in-memory list must follow.
+    await loadChats()
+    if (chats.activeId !== null && !chats.items.some((chat) => chat.id === chats.activeId)) {
+      chats.activeId = null
+      chats.messages = []
+      chats.sources = []
+      chats.citations = []
+    }
   } catch (error) {
     pushToast(String(error), 'error', 'app')
   }

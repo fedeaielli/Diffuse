@@ -1,6 +1,6 @@
 import type { Citation } from './chats.svelte'
 
-export type View = 'chats' | 'projects' | 'files'
+export type View = 'chats' | 'files'
 
 export type SettingsTab =
   | 'appearance'
@@ -21,6 +21,8 @@ export const ui = $state({
   settingsOpen: false,
   settingsTab: 'appearance' as SettingsTab,
   commandOpen: false,
+  // Set by Ctrl+3 / the command palette so the flyout can open itself.
+  projectsMenuOpen: false,
   theme: 'dark',
   accent: '#0078d4',
   preview: null as Citation | null,

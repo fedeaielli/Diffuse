@@ -197,7 +197,13 @@
     if (e.ctrlKey && !e.shiftKey && !e.altKey && ['1', '2', '3'].includes(e.key)) {
       e.preventDefault()
       if (e.repeat) return
-      selectView(e.key === '1' ? 'chats' : e.key === '2' ? 'projects' : 'files')
+      if (e.key === '3') {
+        ui.activeView = 'chats'
+        ui.sidebarOpen = true
+        ui.projectsMenuOpen = true
+      } else {
+        selectView(e.key === '1' ? 'chats' : 'files')
+      }
     }
   }
 

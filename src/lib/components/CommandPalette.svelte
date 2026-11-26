@@ -26,8 +26,16 @@
         ]
       : []),
     { label: 'Show chats', hint: 'Ctrl+1', run: () => selectView('chats') },
-    { label: 'Show projects', hint: 'Ctrl+2', run: () => selectView('projects') },
-    { label: 'Show files', hint: 'Ctrl+3', run: () => selectView('files') },
+    { label: 'Show files', hint: 'Ctrl+2', run: () => selectView('files') },
+    {
+      label: 'Projects menu',
+      hint: 'Ctrl+3',
+      run: () => {
+        ui.activeView = 'chats'
+        ui.sidebarOpen = true
+        ui.projectsMenuOpen = true
+      },
+    },
     { label: 'Toggle RAG panel', hint: 'Ctrl+Shift+B', run: toggleRightPanel },
     { label: 'Settings: Appearance', hint: '', run: () => openSettings('appearance') },
     { label: 'Settings: Models', hint: '', run: () => openSettings('models') },
