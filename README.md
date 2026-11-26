@@ -23,7 +23,8 @@ adapted to a RAG workspace.
   `diffuse-bin`. The release workflow fills in the version and SHA-256; copy it
   next to the AppImage (or use the `PKGBUILD` artifact) and run `makepkg -si`.
 - **AppImage:** download `Diffuse_<version>_amd64.AppImage`, `chmod +x`, run.
-  Needs `webkit2gtk-4.1`, `gtk3`, `libsoup3` and `libsecret` from the distro.
+  Needs `webkit2gtk-4.1`, `gtk3`, `libsoup3`, `libsecret` and a running Secret
+  Service (`gnome-keyring` or KWallet) from the distro.
 - **Windows:** run `Diffuse_<version>_x64-setup.exe`. SmartScreen warns because
   the build is not code-signed: choose *More info* → *Run anyway*. WebView2 is
   bootstrapped by the installer if missing.
@@ -35,9 +36,10 @@ offline from Settings → Models. No Python or extra inference runtime is needed
 ## Requirements
 
 - Arch Linux: `webkit2gtk-4.1`, `gtk3`, `libsoup3`, `openssl`, `libsecret`,
-  `rust`, `nodejs`, `npm`.
+  `gnome-keyring` (or KWallet), `rust`, `nodejs`, `npm`.
 - Windows 10/11: Rust, Node.js, WebView2 (the installer bootstraps it).
-- An OpenAI-compatible endpoint for chat; local endpoints need no key.
+- An OpenAI-compatible endpoint for chat; local endpoints often need no key,
+  unless the server itself is configured with one.
 
 ## Development
 

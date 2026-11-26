@@ -85,6 +85,12 @@ fn is_loopback(url: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1" | "[::1]")
 }
 
+/// A local endpoint needs no key: loopback, or a private LAN address. A missing
+/// keyring must not block a local server just because it has no daemon.
+fn is_local(url: &str) -> bool {
+    is_loopback(url) || is_private_ipv4(host_of(url))
+}
+
 fn provider_config(state: &AppState) -> Result<ChatConfig> {
     provider_settings(state, true)
 }
@@ -101,17 +107,17 @@ fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig
     if require_model && config.provider.model.trim().is_empty() {
         return Err("Set a model in Settings → Models first".into());
     }
-    let api_key = match keyring::get_secret(KEY_NAME) {
+    let api_key = match keyring::get_secret(&state.data_dir, KEY_NAME) {
         Ok(secret) => secret,
-        // A loopback endpoint needs no key, so a missing keyring must not
-        // block it; a cloud endpoint without one would only 401 later.
-        Err(error) if is_loopback(&config.provider.base_url) => {
+        // A local endpoint needs no key, so a missing keyring must not block
+        // it; a cloud endpoint without one would only 401 later.
+        Err(error) if is_local(&config.provider.base_url) => {
             tauri_plugin_log::log::warn!(target: "app", "keyring unavailable: {error}");
             None
         }
         Err(error) => {
             return Err(format!(
-                "The OS keyring is unavailable ({error}). A cloud provider needs a stored key."
+                "The OS keyring is unavailable ({error}). Save the key in Settings → Models; it will be stored in a protected file."
             ))
         }
     };
@@ -147,21 +153,33 @@ pub fn config_save(state: State<'_, Arc<AppState>>, config: AppConfig) -> Result
 }
 
 #[tauri::command]
-pub fn provider_key_status() -> bool {
-    keyring::has_secret(KEY_NAME)
+pub fn provider_key_status(state: State<'_, Arc<AppState>>) -> bool {
+    keyring::has_secret(&state.data_dir, KEY_NAME)
 }
 
 #[tauri::command]
-pub fn provider_key_set(key: String) -> Result<()> {
+pub fn provider_key_set(state: State<'_, Arc<AppState>>, key: String) -> Result<String> {
     if key.trim().is_empty() {
         return Err("The key is empty".into());
     }
-    keyring::set_secret(KEY_NAME, key.trim()).map_err(|e| e.to_string())
+    let store = keyring::set_secret(&state.data_dir, KEY_NAME, key.trim())
+        .map_err(|e| e.to_string())?;
+    if store == keyring::Store::File {
+        tauri_plugin_log::log::warn!(
+            target: "app",
+            "provider key stored in a protected file: OS keyring unavailable"
+        );
+    }
+    Ok(match store {
+        keyring::Store::Keyring => "keyring",
+        keyring::Store::File => "file",
+    }
+    .into())
 }
 
 #[tauri::command]
-pub fn provider_key_clear() -> Result<()> {
-    keyring::clear_secret(KEY_NAME).map_err(|e| e.to_string())
+pub fn provider_key_clear(state: State<'_, Arc<AppState>>) -> Result<()> {
+    keyring::clear_secret(&state.data_dir, KEY_NAME).map_err(|e| e.to_string())
 }
 
 #[derive(serde::Serialize)]
@@ -766,12 +784,16 @@ mod tests {
     }
 
     #[test]
-    fn only_loopback_may_skip_the_keyring() {
-        assert!(is_loopback("http://127.0.0.1:11434/v1"));
-        assert!(is_loopback("http://localhost:8080/v1"));
-        assert!(is_loopback("https://[::1]:443/v1"));
-        assert!(!is_loopback("https://api.example.com/v1"));
-        assert!(!is_loopback("http://192.168.1.10:8000/v1"));
+    fn local_endpoints_may_skip_the_keyring() {
+        assert!(is_local("http://127.0.0.1:11434/v1"));
+        assert!(is_local("http://localhost:8080/v1"));
+        assert!(is_local("https://[::1]:443/v1"));
+        assert!(is_local("http://192.168.1.10:8000/v1"));
+        assert!(is_local("http://10.0.0.5:8889/v1"));
+        assert!(is_local("http://172.16.4.2:8889/v1"));
+        assert!(!is_local("https://api.example.com/v1"));
+        assert!(!is_local("http://172.32.4.2:8889/v1"));
+        assert!(!is_local("http://8.8.8.8:8889/v1"));
     }
 
     #[test]

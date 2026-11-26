@@ -3,8 +3,9 @@
 ## Where is the API key stored?
 
 In the operating system keyring: Secret Service on Linux, Credential Manager on
-Windows. The key is written once and never read back by the interface. There is
-no plaintext fallback.
+Windows. If the keyring is unavailable, the key is kept in a 0600 file in the
+app data directory and the interface says so. The key is written once and never
+read back by the interface.
 
 ## Does Diffuse work offline?
 

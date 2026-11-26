@@ -57,10 +57,18 @@
     if (!key.trim()) return
     busy = true
     try {
-      await invoke('provider_key_set', { key })
+      const store = await invoke<string>('provider_key_set', { key })
       key = ''
       hasKey = true
-      pushToast('Key stored in the OS keyring.', 'info', 'app')
+      if (store === 'file') {
+        pushToast(
+          'Key stored in a protected file because the OS keyring is unavailable.',
+          'warning',
+          'app',
+        )
+      } else {
+        pushToast('Key stored in the OS keyring.', 'info', 'app')
+      }
     } catch (error) {
       pushToast(`Could not store the key: ${String(error)}`, 'error', 'app')
     } finally {
@@ -208,7 +216,7 @@
 <div class="group">
   <h3>API key</h3>
   <p class="note">
-    {hasKey ? 'A key is stored in the OS keyring.' : 'No key stored. Local providers often need none.'}
+    {hasKey ? 'A key is stored.' : 'No key stored. Local providers often need none.'}
   </p>
   <div class="row">
     <input
@@ -228,7 +236,10 @@
       </button>
     {/if}
   </div>
-  <p class="note">The key is written once and never read back into this window.</p>
+  <p class="note">
+    The key is written once and never read back into this window. If the OS keyring is unavailable it
+    is kept in a 0600 file.
+  </p>
 </div>
 
 <div class="group">
