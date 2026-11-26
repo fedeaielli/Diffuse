@@ -11,9 +11,10 @@
     sendQuestion,
   } from '../stores/chats.svelte'
   import { prefersReducedMotion } from 'svelte/motion'
-  import { getActiveProject } from '../stores/projects.svelte'
+  import { getActiveProject, loadFiles, projectById, projects } from '../stores/projects.svelte'
   import { settings } from '../stores/settings.svelte'
   import { ui, toggleRightPanel, toggleSidebar } from '../stores/ui.svelte'
+  import { suggestionsFor } from '../utils/suggestions'
 
   const activeChat = $derived(getActiveChat())
   const activeProject = $derived(getActiveProject())
@@ -22,11 +23,21 @@
   let scroller: HTMLDivElement | null = $state(null)
   let atBottom = $state(true)
 
-  const SUGGESTIONS = [
-    'What does this project do?',
-    'Summarize the README.',
-    'Where is deployment documented?',
-  ]
+  // A project chat suggests its own files; a global chat keeps neutral ones.
+  const scopeProject = $derived(
+    activeChat?.projectId
+      ? projectById(activeChat.projectId)
+      : activeChat === null
+        ? activeProject
+        : null,
+  )
+  const suggestions = $derived(
+    suggestionsFor(scopeProject ? (projects.files[scopeProject.id] ?? []) : []),
+  )
+
+  $effect(() => {
+    if (scopeProject && !projects.files[scopeProject.id]) void loadFiles(scopeProject.id)
+  })
 
   $effect(() => {
     // Reading the tail keeps the scroll pinned while deltas stream in, unless
@@ -115,7 +126,7 @@
             : 'Every answer cites the source it came from.'}
         </p>
         <div class="suggestions">
-          {#each SUGGESTIONS as suggestion (suggestion)}
+          {#each suggestions as suggestion (suggestion)}
             <button
               type="button"
               class="suggestion"
