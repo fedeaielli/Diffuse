@@ -14,7 +14,7 @@ export function trapTarget(index: number, count: number, shift: boolean): number
 
 /// Keeps Tab inside a modal and returns focus to the opener when it unmounts.
 /// The spec calls this `focusTrap`; the name sticks so the call sites match.
-export function focusTrap(node: HTMLElement) {
+export function focusTrap(node: HTMLElement, initial?: string) {
   const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const items = () => Array.from(node.querySelectorAll<HTMLElement>(FOCUSABLE))
 
@@ -29,8 +29,10 @@ export function focusTrap(node: HTMLElement) {
   }
 
   node.addEventListener('keydown', onKeydown)
-  // Move the focus in: the first control is the natural start for a dialog.
-  items()[0]?.focus()
+  // Land on the control the caller names, else on the dialog itself: opening a
+  // dialog must not paint a focus ring on its close button.
+  const first = initial ? node.querySelector<HTMLElement>(initial) : null
+  ;(first ?? node).focus()
 
   return {
     destroy() {

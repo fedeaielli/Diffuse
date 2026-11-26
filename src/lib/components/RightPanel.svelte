@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import {
     chatTopK,
     chats,
@@ -72,9 +73,7 @@
       aria-label="Hide RAG panel (Ctrl+Shift+B)"
       onclick={toggleRightPanel}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M4 4l8 8M12 4l-8 8" />
-      </svg>
+      <Icon name="x" size={14} />
     </button>
   </div>
 
@@ -125,68 +124,72 @@
       </button>
     </section>
 
-    <section>
-      <h2>Provider</h2>
-      <label class="field">
-        <span>Model</span>
-        <input bind:value={provider.model} oninput={save} spellcheck="false" placeholder="model id" />
-      </label>
-      <label class="field">
-        <span>Temperature</span>
-        <input
-          type="number"
-          min="0"
-          max="2"
-          step="0.1"
-          value={provider.temperature}
-          onchange={(event) => {
-            settings.value.provider.temperature = Math.min(2, Math.max(0, Number(event.currentTarget.value) || 0))
-            save()
-          }}
-        />
-      </label>
-      <div class="field">
-        <span id="retrieval-profile-label">Retrieval profile</span>
-        <Select
-          ariaLabelledby="retrieval-profile-label"
-          value={profile.profile}
-          options={PROFILES}
-          onchange={(next) => {
-            settings.value.retrieval.profile = next
-            save()
-          }}
-        />
+    <details class="fold">
+      <summary>Provider</summary>
+      <div class="fold-body">
+        <label class="field">
+          <span>Model</span>
+          <input bind:value={provider.model} oninput={save} spellcheck="false" placeholder="model id" />
+        </label>
+        <label class="field">
+          <span>Temperature</span>
+          <input
+            type="number"
+            min="0"
+            max="2"
+            step="0.1"
+            value={provider.temperature}
+            onchange={(event) => {
+              settings.value.provider.temperature = Math.min(2, Math.max(0, Number(event.currentTarget.value) || 0))
+              save()
+            }}
+          />
+        </label>
+        <div class="field">
+          <span id="retrieval-profile-label">Retrieval profile</span>
+          <Select
+            ariaLabelledby="retrieval-profile-label"
+            value={profile.profile}
+            options={PROFILES}
+            onchange={(next) => {
+              settings.value.retrieval.profile = next
+              save()
+            }}
+          />
+        </div>
+        <dl>
+          <dt>Base URL</dt>
+          <dd class="path">{provider.baseUrl || 'Not set'}</dd>
+          <dt>Mode</dt>
+          <dd>{profile.mode}{chats.degraded ? ' (keyword fallback)' : ''}</dd>
+        </dl>
       </div>
-      <dl>
-        <dt>Base URL</dt>
-        <dd class="path">{provider.baseUrl || 'Not set'}</dd>
-        <dt>Mode</dt>
-        <dd>{profile.mode}{chats.degraded ? ' (keyword fallback)' : ''}</dd>
-      </dl>
-    </section>
+    </details>
 
-    <section>
-      <h2>Index</h2>
-      <dl>
-        <dt>Project</dt>
-        <dd>{activeProject?.name ?? 'None'}</dd>
-        <dt>Status</dt>
-        <dd>{indexState.status}</dd>
-        <dt>Embedding model</dt>
-        <dd>{indexState.modelReady ? 'Ready' : 'Not downloaded'}</dd>
-      </dl>
-      <button
-        type="button"
-        class="btn"
-        disabled={!activeProject || indexState.status === 'indexing'}
-        onclick={() => activeProject && void startIndex(activeProject.id)}
-      >
-        Reindex project
-      </button>
-      {#if indexState.status === 'indexing'}
-        <button type="button" class="btn" onclick={() => void stopIndex()}>Stop indexing</button>
-      {/if}
-    </section>
+    <details class="fold">
+      <summary>Index</summary>
+      <div class="fold-body">
+        <dl>
+          <dt>Project</dt>
+          <dd>{activeProject?.name ?? 'None'}</dd>
+          <dt>Status</dt>
+          <dd>{indexState.status}</dd>
+          <dt>Embedding model</dt>
+          <dd>{indexState.modelReady ? 'Ready' : 'Not downloaded'}</dd>
+        </dl>
+        <button
+          type="button"
+          class="btn"
+          disabled={!activeProject || indexState.status === 'indexing'}
+          onclick={() => activeProject && void startIndex(activeProject.id)}
+        >
+          Reindex project
+        </button>
+        {#if indexState.status === 'indexing'}
+          <button type="button" class="btn" onclick={() => void stopIndex()}>Stop indexing</button>
+        {/if}
+      </div>
+    </details>
 
     <button type="button" class="btn" onclick={() => openSettings('models')}>
       Open settings
@@ -227,8 +230,25 @@
     padding: var(--sp-2) var(--sp-1) var(--sp-3);
     border-bottom: 1px solid var(--divider);
   }
-  section:last-of-type {
-    border-bottom: 0;
+  .fold {
+    padding: var(--sp-2) var(--sp-1) var(--sp-3);
+    border-bottom: 1px solid var(--divider);
+  }
+  .fold summary {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .fold summary:hover {
+    color: var(--text);
+  }
+  .fold-body {
+    display: flex;
+    flex-direction: column;
+    padding-top: var(--sp-2);
   }
   h2 {
     margin: 0 0 var(--sp-2);
@@ -326,6 +346,16 @@
     font: inherit;
     font-size: var(--fs-sm);
   }
+  /* The native stepper is a platform widget in the middle of our controls. */
+  input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+  }
   .btn + .btn {
     margin-top: var(--sp-1);
   }
@@ -359,12 +389,5 @@
   .icon-btn:hover {
     background: var(--surface-2);
     color: var(--text);
-  }
-  .icon-btn svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
   }
 </style>

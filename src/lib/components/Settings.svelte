@@ -9,39 +9,15 @@
   import LogsSection from './LogsSection.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { openExternal } from '../utils/open'
+  import Icon, { type IconName } from './Icon.svelte'
 
-  const TABS: { id: SettingsTab; label: string; icon: string; box?: string }[] = [
-    {
-      id: 'appearance',
-      label: 'Appearance',
-      icon: 'M8.00101 1C4.13401 1 1.00101 3.8 1.00101 7.667C1.00101 8.956 2.04501 10 3.33401 10C4.75101 10 4.72101 9 6.00001 9C6.64401 9 7.00001 9.606 7.00001 10.25V11.5C7.00001 13.433 8.56701 15 10.5 15C13.653 15 14.999 11.215 14.999 8C14.999 4.134 11.866 1 8.00001 1H8.00101ZM10.5 14C9.12201 14 8.00001 12.878 8.00001 11.5V10.25C8.00001 8.967 7.14001 8 6.00001 8C5.04001 8 4.49801 8.412 4.13901 8.685C3.85401 8.902 3.72401 9 3.33401 9C2.59901 9 2.00101 8.402 2.00101 7.667C2.00101 4.436 4.58001 2 8.00101 2C11.309 2 14 4.692 14 8C14 10.412 13.068 14 10.501 14H10.5ZM12 11C12 11.552 11.552 12 11 12C10.448 12 10 11.552 10 11C10 10.448 10.448 10 11 10C11.552 10 12 10.448 12 11ZM13 8C13 8.552 12.552 9 12 9C11.448 9 11 8.552 11 8C11 7.448 11.448 7 12 7C12.552 7 13 7.448 13 8ZM6.00001 5C6.00001 5.552 5.55201 6 5.00001 6C4.44801 6 4.00001 5.552 4.00001 5C4.00001 4.448 4.44801 4 5.00001 4C5.55201 4 6.00001 4.448 6.00001 5ZM10 5C10 4.448 10.448 4 11 4C11.552 4 12 4.448 12 5C12 5.552 11.552 6 11 6C10.448 6 10 5.552 10 5ZM9.00001 4C9.00001 4.552 8.55201 5 8.00001 5C7.44801 5 7.00001 4.552 7.00001 4C7.00001 3.448 7.44801 3 8.00001 3C8.55201 3 9.00001 3.448 9.00001 4Z',
-    },
-    {
-      id: 'models',
-      label: 'Models',
-      icon: 'M5 1v1H3a1 1 0 0 0-1 1v2H1v2h1v2a1 1 0 0 0 1 1h2v2h2v-2h1v2h2v-2h1v2h2v-2h1a1 1 0 0 0 1-1V8h2V6h-2V4a1 1 0 0 0-1-1h-2V1H9v2H7V1H5Zm0 4h6v6H5V5Z',
-    },
-    {
-      id: 'indexing',
-      label: 'Indexing',
-      icon: 'M8 1C5 1 3 1.8 3 3v10c0 1.2 2 2 5 2s5-.8 5-2V3c0-1.2-2-2-5-2Zm0 1c2.5 0 4 .6 4 1s-1.5 1-4 1-4-.6-4-1 1.5-1 4-1Zm4 4c0 .4-1.5 1-4 1s-4-.6-4-1V4.4c.9.5 2.3.6 4 .6s3.1-.1 4-.6V6Zm0 3c0 .4-1.5 1-4 1s-4-.6-4-1V7.4c.9.5 2.3.6 4 .6s3.1-.1 4-.6V9Zm0 3c0 .4-1.5 1-4 1s-4-.6-4-1v-1.6c.9.5 2.3.6 4 .6s3.1-.1 4-.6V12Z',
-    },
-    {
-      id: 'logs',
-      label: 'Logs',
-      box: '0 0 24 25',
-      icon: 'M8.25 8.06775C7.836 8.06775 7.5 8.40375 7.5 8.81775C7.5 9.23175 7.836 9.56775 8.25 9.56775H15.75C16.164 9.56775 16.5 9.23175 16.5 8.81775C16.5 8.40375 16.164 8.06775 15.75 8.06775H8.25ZM7.5 13.3177C7.5 12.9037 7.836 12.5677 8.25 12.5677H15.75C16.164 12.5677 16.5 12.9037 16.5 13.3177C16.5 13.7317 16.164 14.0677 15.75 14.0677H8.25C7.836 14.0677 7.5 13.7317 7.5 13.3177ZM8.25 17.0677C7.836 17.0677 7.5 17.4037 7.5 17.8177C7.5 18.2317 7.836 18.5677 8.25 18.5677H11.25C11.664 18.5677 12 18.2317 12 17.8177C12 17.4037 11.664 17.0677 11.25 17.0677H8.25ZM6.75 0.567749C6.336 0.567749 6 0.903749 6 1.31775V2.06775H5.25C4.007 2.06775 3 3.07475 3 4.31775V22.3177C3 23.5607 4.007 24.5677 5.25 24.5677H14.25C14.449 24.5677 14.64 24.4888 14.78 24.3477L20.78 18.3477C20.921 18.2067 21 18.0167 21 17.8177V4.31775C21 3.07475 19.993 2.06775 18.75 2.06775H18V1.31775C18 0.903749 17.664 0.567749 17.25 0.567749C16.836 0.567749 16.5 0.903749 16.5 1.31775V2.06775H12.75V1.31775C12.75 0.903749 12.414 0.567749 12 0.567749C11.586 0.567749 11.25 0.903749 11.25 1.31775V2.06775H7.5V1.31775C7.5 0.903749 7.164 0.567749 6.75 0.567749ZM18.75 3.56775C19.164 3.56775 19.5 3.90375 19.5 4.31775V17.0677H15.75C14.507 17.0677 13.5 18.0747 13.5 19.3177V23.0677H5.25C4.836 23.0677 4.5 22.7317 4.5 22.3177V4.31775C4.5 3.90375 4.836 3.56775 5.25 3.56775H18.75ZM18.439 18.5677L15 22.0067V19.3177C15 18.9037 15.336 18.5677 15.75 18.5677H18.439Z',
-    },
-    {
-      id: 'account',
-      label: 'Account',
-      icon: 'M6 5C6 3.89543 6.89543 3 8 3C9.10457 3 10 3.89543 10 5C10 6.10457 9.10457 7 8 7C6.89543 7 6 6.10457 6 5ZM5.49998 8L10.5 8C11.3284 8 12 8.67157 12 9.5C12 10.6161 11.541 11.5103 10.7879 12.1148C10.0466 12.7098 9.05308 13 8 13C6.94692 13 5.95342 12.7098 5.21215 12.1148C4.45897 11.5103 4 10.6161 4 9.5C4 8.67161 4.67156 8 5.49998 8ZM8 0C3.58172 0 0 3.58172 0 8C0 12.4183 3.58172 16 8 16C12.4183 16 16 12.4183 16 8C16 3.58172 12.4183 0 8 0ZM1 8C1 4.13401 4.13401 1 8 1C11.866 1 15 4.13401 15 8C15 11.866 11.866 15 8 15C4.13401 15 1 11.866 1 8Z',
-    },
-    {
-      id: 'about',
-      label: 'About',
-      icon: 'M8.49902 7.49998C8.49902 7.22384 8.27517 6.99998 7.99902 6.99998C7.72288 6.99998 7.49902 7.22384 7.49902 7.49998V10.5C7.49902 10.7761 7.72288 11 7.99902 11C8.27517 11 8.49902 10.7761 8.49902 10.5V7.49998ZM8.74807 5.50001C8.74807 5.91369 8.41271 6.24905 7.99903 6.24905C7.58535 6.24905 7.25 5.91369 7.25 5.50001C7.25 5.08633 7.58535 4.75098 7.99903 4.75098C8.41271 4.75098 8.74807 5.08633 8.74807 5.50001ZM8 1C4.13401 1 1 4.13401 1 8C1 11.866 4.13401 15 8 15C11.866 15 15 11.866 15 8C15 4.13401 11.866 1 8 1ZM2 8C2 4.68629 4.68629 2 8 2C11.3137 2 14 4.68629 14 8C14 11.3137 11.3137 14 8 14C4.68629 14 2 11.3137 2 8Z',
-    },
+  const TABS: { id: SettingsTab; label: string; icon: IconName }[] = [
+    { id: 'appearance', label: 'Appearance', icon: 'palette' },
+    { id: 'models', label: 'Models', icon: 'cpu' },
+    { id: 'indexing', label: 'Indexing', icon: 'database' },
+    { id: 'logs', label: 'Logs', icon: 'scroll-text' },
+    { id: 'account', label: 'Account', icon: 'user-round' },
+    { id: 'about', label: 'About', icon: 'info' },
   ]
 
   const ACCENTS = [
@@ -125,7 +101,7 @@
     aria-modal="true"
     aria-label="Settings"
     tabindex="-1"
-    use:focusTrap
+    use:focusTrap={'[role="tab"][aria-selected="true"]'}
     onkeydown={(event) => {
       if (event.key === 'Escape') {
         event.stopPropagation()
@@ -136,7 +112,7 @@
     <header>
       <h2>Settings</h2>
       <button type="button" class="icon-btn close" aria-label="Close settings" onclick={close}>
-        ×
+        <Icon name="x" size={16} />
       </button>
     </header>
 
@@ -161,9 +137,7 @@
             tabindex={ui.settingsTab === tab.id ? 0 : -1}
             onclick={() => (ui.settingsTab = tab.id)}
           >
-            <svg viewBox={tab.box ?? '0 0 16 16'} aria-hidden="true">
-              <path d={tab.icon} />
-            </svg>
+            <Icon name={tab.icon} size="1em" />
             <span>{tab.label}</span>
           </button>
         {/each}
@@ -396,11 +370,8 @@
     text-align: left;
     cursor: pointer;
   }
-  .tab svg {
-    flex: 0 0 16px;
-    width: 16px;
-    height: 16px;
-    fill: currentColor;
+  .tab :global(svg) {
+    flex: 0 0 auto;
   }
   .tab span {
     overflow: hidden;
@@ -415,7 +386,7 @@
     background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--text);
   }
-  .tab.active svg {
+  .tab.active :global(svg) {
     color: var(--accent-fg);
   }
   .body {
@@ -431,10 +402,6 @@
   }
   .body.logs {
     overflow: hidden;
-  }
-  .body.logs .section {
-    flex: 1;
-    min-height: 0;
   }
   .field {
     display: grid;
@@ -524,7 +491,7 @@
   }
   .themes {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
     gap: var(--sp-2);
   }
   .theme-card {
@@ -587,6 +554,8 @@
     background: var(--p-accent);
   }
   .name {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -644,9 +613,25 @@
     font-size: var(--fs-md);
     line-height: 1.5;
   }
-  @media (max-width: 760px) {
+  /* A narrow window turns the section list into a strip: the body needs the
+     width more than the labels do, and a 32 px font must not clip them. */
+  @media (max-width: 900px) {
+    .layout {
+      flex-direction: column;
+    }
     .rail {
-      flex-basis: 140px;
+      flex: 0 0 auto;
+      flex-direction: row;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding: var(--sp-1);
+      border-right: 0;
+      border-bottom: 1px solid var(--divider);
+    }
+    .tab {
+      flex: 0 0 auto;
+      width: auto;
+      padding: 0 var(--sp-2);
     }
   }
 </style>

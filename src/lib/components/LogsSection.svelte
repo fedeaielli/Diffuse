@@ -197,7 +197,8 @@
     font-size: var(--fs-sm);
   }
   .log {
-    max-height: 18rem;
+    flex: 1;
+    min-height: 8rem;
     margin: var(--sp-3) 0 0;
     overflow: auto;
     padding: var(--sp-2);

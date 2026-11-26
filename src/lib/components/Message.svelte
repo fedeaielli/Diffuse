@@ -111,10 +111,6 @@
   .content {
     box-sizing: border-box;
     width: 100%;
-    padding: var(--sp-2) var(--sp-3);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    background: var(--surface-1);
     font-size: var(--fs-md);
     line-height: 1.55;
     overflow-wrap: anywhere;
@@ -122,10 +118,13 @@
   .content.plain {
     white-space: pre-wrap;
   }
+  /* Only the question is a bubble; an answer is prose, not a form field. */
   .user .content {
     width: auto;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    border-radius: var(--r-md);
     background: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
-    border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
   }
   .caret {
     display: inline-block;
