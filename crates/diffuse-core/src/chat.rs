@@ -865,6 +865,33 @@ mod tests {
     }
 
     #[test]
+    fn an_italian_paraphrase_reaches_the_provider() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, chat) = seeded(dir.path());
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Il deploy attende il controllo di salute [1].\"},\"finish_reason\":\"stop\"}]}\n\n\
+                   data: [DONE]\n\n";
+        let base = mock(vec![http(sse, "text/event-stream")]);
+        let summary = ask(
+            &mut db,
+            Some(&FakeEmbedder::new()),
+            chat.id,
+            // No content term is shared with deploy.md: only the vector list
+            // can carry this question to the provider.
+            "Come verifico il programma?",
+            &Retrieval::default(),
+            &config(base),
+            &AtomicBool::new(false),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(
+            summary.message.content,
+            "Il deploy attende il controllo di salute [1]."
+        );
+        assert!(!summary.sources.is_empty());
+    }
+
+    #[test]
     fn fts_abstains_without_calling_the_provider() {
         let dir = tempfile::tempdir().unwrap();
         let (mut db, chat) = seeded(dir.path());
