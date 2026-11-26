@@ -27,6 +27,9 @@
   const MAX_LEFT = 420
   const MIN_RIGHT = 280
   const MAX_RIGHT = 420
+  const MIN_CHAT = 360
+  // Below this the panels are drawers: two columns leave no chat at all.
+  const NARROW = 720
 
   type Side = 'left' | 'right'
 
@@ -198,9 +201,45 @@
     }
   }
 
+  function railWidth() {
+    const value = getComputedStyle(document.documentElement).getPropertyValue('--w-activitybar')
+    return parseFloat(value) || 48
+  }
+
   function onWindowResize() {
-    // Below this width the chat column needs the room; the header button reopens it.
-    if (window.innerWidth < 1000 && ui.rightPanelOpen) ui.rightPanelOpen = false
+    const width = window.innerWidth
+    ui.narrow = width < NARROW
+    if (ui.narrow) {
+      // The header buttons still open a panel on demand; a column would leave
+      // the chat with a few dozen pixels.
+      ui.sidebarOpen = false
+      ui.rightPanelOpen = false
+      return
+    }
+    const rail = railWidth()
+    // The chat gives way last: close the right panel, then shrink the sidebar,
+    // instead of squeezing the conversation under its readable width.
+    if (ui.rightPanelOpen && width - rail - (ui.sidebarOpen ? ui.sidebarWidth : 0) - ui.rightPanelWidth - 16 < MIN_CHAT) {
+      ui.rightPanelOpen = false
+    }
+    if (ui.sidebarOpen && width - rail - ui.sidebarWidth - 16 < MIN_CHAT) {
+      ui.sidebarWidth = Math.max(MIN_LEFT, width - rail - MIN_CHAT - 16)
+    }
+  }
+
+  function nudge(side: Side, e: KeyboardEvent) {
+    const step = e.shiftKey ? 64 : 16
+    const delta = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
+    if (!delta) return
+    e.preventDefault()
+    if (side === 'left') {
+      ui.sidebarWidth = Math.min(MAX_LEFT, Math.max(MIN_LEFT, ui.sidebarWidth + delta))
+      settings.value.ui.sidebarWidth = ui.sidebarWidth
+    } else {
+      ui.rightPanelWidth = Math.min(MAX_RIGHT, Math.max(MIN_RIGHT, ui.rightPanelWidth - delta))
+      settings.value.ui.rightPanelWidth = ui.rightPanelWidth
+    }
+    saveSettingsSoon()
   }
 
   $effect(() => {
@@ -213,6 +252,8 @@
   })
 
   onMount(() => {
+    // Before the first paint of the saved layout, so a narrow window never
+    // shows a column of single letters while the config loads.
     onWindowResize()
     window.addEventListener('resize', onWindowResize)
     void (async () => {
@@ -223,6 +264,9 @@
       ui.sidebarWidth = settings.value.ui.sidebarWidth
       ui.rightPanelOpen = settings.value.ui.rightPanelOpen
       ui.rightPanelWidth = settings.value.ui.rightPanelWidth
+      // After the restore: the saved layout must pass the same width check as
+      // a resize, or a panel saved open returns off-screen.
+      onWindowResize()
       await loadProjects()
       await listenIndexEvents()
       await loadChats()
@@ -251,23 +295,27 @@
 <div class="shell">
   <TitleBar />
   <div class="app">
-    <main class="body">
+    <main class="body" class:narrow={ui.narrow}>
       {#if ui.sidebarOpen}
-        <div class="left" style="flex: 0 0 {leftWidth}">
+        <div class="left" class:drawer={ui.narrow} style="flex: 0 0 {leftWidth}">
           <ActivityBar />
           <Sidebar />
         </div>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
           class="gutter open"
           class:active={drag?.side === 'left'}
           role="separator"
+          tabindex="0"
           aria-orientation="vertical"
           aria-label="Resize sidebar"
           aria-valuemin={MIN_LEFT}
           aria-valuemax={MAX_LEFT}
           aria-valuenow={Math.round(ui.sidebarWidth)}
-          use:tip={`${Math.round(ui.sidebarWidth)}px`}
+          use:tip={`${Math.round(shownLeft)}px`}
           onpointerdown={(e) => startResize('left', e)}
+          onkeydown={(e) => nudge('left', e)}
         ></div>
       {/if}
 
@@ -275,21 +323,37 @@
         <ChatView />
       </div>
 
+      {#if ui.narrow && (ui.sidebarOpen || ui.rightPanelOpen)}
+        <button
+          type="button"
+          class="scrim"
+          aria-label="Close panels"
+          onclick={() => {
+            ui.sidebarOpen = false
+            ui.rightPanelOpen = false
+          }}
+        ></button>
+      {/if}
+
       {#if ui.rightPanelOpen}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
           class="gutter"
           class:open
           class:active={drag?.side === 'right'}
           role="separator"
+          tabindex="0"
           aria-orientation="vertical"
           aria-label="Resize RAG panel"
           aria-valuemin={MIN_RIGHT}
           aria-valuemax={MAX_RIGHT}
           aria-valuenow={Math.round(ui.rightPanelWidth)}
-          use:tip={`${Math.round(ui.rightPanelWidth)}px`}
+          use:tip={`${Math.round(shownRight)}px`}
           onpointerdown={(e) => startResize('right', e)}
+          onkeydown={(e) => nudge('right', e)}
         ></div>
-        <div class="right" style="flex: 0 0 {shownRight}px">
+        <div class="right" class:drawer={ui.narrow} style="flex: 0 0 {shownRight}px">
           <RightPanel />
         </div>
       {/if}
@@ -328,6 +392,7 @@
     min-height: 0;
   }
   .body {
+    position: relative;
     display: flex;
     flex: 1;
     min-height: 0;
@@ -366,6 +431,34 @@
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
     overflow: hidden;
+  }
+  /* Under 720 px a panel is a drawer: it floats over the chat instead of
+     squeezing it to a column of single letters. */
+  .body.narrow .gutter {
+    display: none;
+  }
+  .left.drawer,
+  .right.drawer {
+    position: absolute;
+    z-index: 4;
+    top: var(--sp-2);
+    bottom: var(--sp-2);
+    flex: 0 0 auto;
+    width: min(320px, calc(100% - 2 * var(--sp-2)));
+    box-shadow: var(--shadow-2);
+  }
+  .left.drawer {
+    left: var(--sp-2);
+  }
+  .right.drawer {
+    right: var(--sp-2);
+  }
+  .scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    border: 0;
+    background: var(--scrim);
   }
   .gutter {
     position: relative;

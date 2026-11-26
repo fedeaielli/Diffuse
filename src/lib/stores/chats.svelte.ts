@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
 import { pushToast } from './toasts.svelte'
 import { getActiveProject } from './projects.svelte'
+import { ui } from './ui.svelte'
 
 export interface Chat {
   id: number
@@ -123,6 +124,8 @@ export async function loadChats() {
 export async function selectChat(id: number) {
   chats.activeId = id
   chats.error = ''
+  // The drawer exists to pick a chat; picking one gets out of the way.
+  if (ui.narrow) ui.sidebarOpen = false
   await loadMessages(id)
 }
 
@@ -147,6 +150,7 @@ export async function createChat(projectId: number | null = null): Promise<Chat 
     chats.messages = []
     chats.sources = []
     chats.citations = []
+    if (ui.narrow) ui.sidebarOpen = false
     return chat
   } catch (error) {
     pushToast(`Could not create the chat: ${String(error)}`, 'error', 'app')
@@ -197,7 +201,8 @@ export function chatTopK(chat: Chat | null): number | null {
   if (!chat?.settingsJson) return null
   try {
     const parsed = JSON.parse(chat.settingsJson) as { topK?: number }
-    return typeof parsed.topK === 'number' ? parsed.topK : null
+    // The backend stores 0 for "no override"; only a real count is a choice.
+    return typeof parsed.topK === 'number' && parsed.topK > 0 ? parsed.topK : null
   } catch {
     return null
   }
