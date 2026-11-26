@@ -4,6 +4,7 @@
   import { closeFilePreview, ui } from '../stores/ui.svelte'
   import { pushToast } from '../stores/toasts.svelte'
   import { focusTrap } from '../utils/focus'
+  import Icon from './Icon.svelte'
 
   interface Preview {
     path: string
@@ -69,9 +70,7 @@
     <header class="head">
       <span class="path">{target.relPath}</span>
       <button type="button" class="icon-btn" aria-label="Close preview" onclick={closeFilePreview}>
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M4 4l8 8M12 4l-8 8" />
-        </svg>
+        <Icon name="x" size={14} />
       </button>
     </header>
 
@@ -190,12 +189,5 @@
   .icon-btn:hover {
     background: var(--surface-2);
     color: var(--text);
-  }
-  .icon-btn svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
   }
 </style>

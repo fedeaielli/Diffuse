@@ -11,6 +11,7 @@
   /// colours, so the list flashes white in every theme. This one is ours.
   import { stepIndex } from '../utils/select'
   import { portal } from '../utils/portal'
+  import Icon from './Icon.svelte'
 
   let {
     value = $bindable(),
@@ -168,9 +169,7 @@
     onkeydown={onKeydown}
   >
     <span class="value">{options[current]?.label ?? options[0]?.label ?? ''}</span>
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="m4 6 4 4 4-4" />
-    </svg>
+    <Icon name="chevron-down" size={12} />
   </button>
 
   <div class="layer" popover="manual" use:portal bind:this={layerEl}>
@@ -247,14 +246,8 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .trigger svg {
+  .trigger :global(svg) {
     flex: 0 0 auto;
-    width: 12px;
-    height: 12px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
   }
   /* The top-layer box: viewport-sized, so the anchor's viewport numbers apply
      unchanged. It never paints; the scrim and the list do. */

@@ -2,6 +2,7 @@
   import Message from './Message.svelte'
   import Composer from './Composer.svelte'
   import SourcePreview from './SourcePreview.svelte'
+  import Icon from './Icon.svelte'
   import {
     chats,
     getActiveChat,
@@ -61,28 +62,21 @@
         title="Show sidebar (Ctrl+B)"
         onclick={toggleSidebar}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" />
-          <path d="M6 2.5v11" />
-          <path d="M3.2 5.5h1.4M3.2 8h1.4" />
-        </svg>
+        <Icon name="panel-left" size={14} />
       </button>
     {/if}
-    <h1>{activeChat?.title ?? 'New chat'}</h1>
+    <h1 title={activeChat?.title ?? 'New chat'}>{activeChat?.title ?? 'New chat'}</h1>
     <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
     <span class="chip model">{model}</span>
     <span class="spacer"></span>
     <button
       type="button"
-      class="icon-btn primary"
+      class="icon-btn"
       aria-label="New chat"
       title="New chat"
       onclick={() => void newChatForScope()}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M13.5 7.5a5.5 5.5 0 0 1-8.2 4.8L2.5 13l.7-2.7A5.5 5.5 0 1 1 13.5 7.5Z" />
-        <path d="M8 5.5v4M6 7.5h4" />
-      </svg>
+      <Icon name="square-pen" size={14} />
     </button>
     <button
       type="button"
@@ -92,9 +86,7 @@
       disabled={!activeChat || !hasMessages || chats.streaming}
       onclick={() => void regenerate()}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path d="M3 8a5 5 0 1 1 1.5 3.6M3 12V8h4" />
-      </svg>
+      <Icon name="rotate-ccw" size={14} />
     </button>
     {#if !ui.rightPanelOpen}
       <button
@@ -103,11 +95,7 @@
         aria-label="Show RAG panel (Ctrl+Shift+B)"
         onclick={toggleRightPanel}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6" />
-          <path d="M10 2.5v11" />
-          <path d="M11.6 6.2h1.4M11.6 8h1.4" />
-        </svg>
+        <Icon name="panel-right" size={14} />
       </button>
     {/if}
   </header>
@@ -161,12 +149,14 @@
 <style>
   .chat {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    height: 100%;
+    min-width: 0;
     min-height: 0;
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
     background: var(--surface-0);
+    container-type: inline-size;
   }
   .head {
     display: flex;
@@ -178,6 +168,8 @@
     border-bottom: 1px solid var(--border);
   }
   h1 {
+    flex: 0 1 auto;
+    min-width: 0;
     margin: 0;
     overflow: hidden;
     color: var(--text);
@@ -188,17 +180,29 @@
   }
   .chip {
     flex: 0 0 auto;
+    max-width: 10rem;
+    overflow: hidden;
     padding: 1px var(--sp-2);
     border-radius: var(--r-pill);
     background: var(--surface-2);
     color: var(--muted);
     font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .chip.model {
     max-width: 12rem;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  }
+  /* Metadata gives way before the title does. */
+  @container (max-width: 720px) {
+    .chip.model {
+      display: none;
+    }
+  }
+  @container (max-width: 560px) {
+    .chip {
+      display: none;
+    }
   }
   .spacer {
     flex: 1;
@@ -219,28 +223,9 @@
     background: var(--surface-2);
     color: var(--text);
   }
-  .icon-btn.primary {
-    background: var(--accent);
-    color: var(--on-accent);
-  }
-  .icon-btn.primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--on-accent) 12%, var(--accent));
-    color: var(--on-accent);
-  }
-  .icon-btn.primary:active {
-    transform: scale(0.97);
-  }
   .icon-btn:disabled {
     opacity: 0.4;
     cursor: default;
-  }
-  .icon-btn svg {
-    width: 14px;
-    height: 14px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
   }
   .body {
     flex: 1;

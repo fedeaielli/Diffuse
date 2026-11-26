@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte'
   import { createChat, projectChats, selectChat, chats } from '../stores/chats.svelte'
   import {
     addProject,
@@ -41,9 +42,7 @@
           aria-expanded={isOpen}
           onclick={() => toggle(project.id)}
         >
-          <svg viewBox="0 0 16 16" class:closed={!isOpen} aria-hidden="true">
-            <path d="M6 4l4 4-4 4" />
-          </svg>
+          <Icon name="chevron-right" size={12} class={isOpen ? '' : 'closed'} />
         </button>
         <button
           type="button"
@@ -68,7 +67,7 @@
           disabled={busy}
           onclick={() => void startIndex(project.id)}
         >
-          ↻
+          <Icon name="refresh-cw" size={12} />
         </button>
         <button
           type="button"
@@ -77,7 +76,7 @@
           title="Remove"
           onclick={() => void removeProject(project.id)}
         >
-          ×
+          <Icon name="x" size={12} />
         </button>
       </li>
       {#if isOpen}
@@ -87,13 +86,15 @@
               type="button"
               class="chat"
               class:active={chats.activeId === chat.id}
+              title={chat.title}
               onclick={() => void selectChat(chat.id)}
             >
               <span class="name">{chat.title}</span>
             </button>
           {/each}
           <button type="button" class="chat new-chat" onclick={() => void createChat(project.id)}>
-            + New chat
+            <Icon name="plus" size={12} />
+            New chat
           </button>
         </li>
       {/if}
@@ -108,17 +109,17 @@
   .new {
     width: 100%;
     padding: var(--sp-1) var(--sp-2);
-    border: 1px dashed var(--border);
+    border: 1px solid var(--accent);
     border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--muted);
+    background: var(--accent);
+    color: var(--on-accent);
     font: inherit;
     font-size: var(--fs-sm);
+    font-weight: 500;
     cursor: pointer;
   }
   .new:hover {
-    border-color: var(--accent);
-    color: var(--text);
+    border-color: color-mix(in srgb, var(--on-accent) 30%, var(--accent));
   }
   .empty {
     padding: var(--sp-4) var(--sp-3);
@@ -155,20 +156,18 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .chevron svg {
+  .chevron :global(svg) {
     width: 12px;
     height: 12px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 2.5;
     transform: rotate(90deg);
     transition: transform var(--t-fast) var(--ease-out);
   }
-  .chevron svg.closed {
+  .chevron :global(svg.closed) {
     transform: rotate(0deg);
   }
   @media (prefers-reduced-motion: reduce) {
-    .chevron svg {
+    .chevron :global(svg) {
       transition: none;
     }
   }
@@ -183,7 +182,7 @@
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text);
-    font-size: var(--fs-md);
+    font-size: var(--fs-sm);
     text-align: left;
     cursor: pointer;
   }
@@ -220,11 +219,18 @@
   }
   .name {
     display: block;
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
+  .row .name {
+    font-weight: 500;
+  }
   .act {
+    display: grid;
+    place-items: center;
     width: 20px;
     height: 20px;
     padding: 0;
@@ -232,7 +238,6 @@
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--muted);
-    font: inherit;
     cursor: pointer;
     opacity: 0;
   }
@@ -273,17 +278,12 @@
     color: var(--accent-fg);
   }
   .new-chat {
-    width: calc(100% - var(--sp-2));
-    margin: var(--sp-1);
-    border-radius: var(--r-pill);
-    background: var(--accent);
-    color: var(--on-accent);
-    text-align: center;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    color: var(--muted);
   }
   .new-chat:hover {
-    background: color-mix(in srgb, var(--on-accent) 12%, var(--accent));
-  }
-  .new-chat:active {
-    transform: scale(0.98);
+    color: var(--text);
   }
 </style>

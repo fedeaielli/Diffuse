@@ -1,5 +1,6 @@
 <script lang="ts">
   import FileIcon from './FileIcon.svelte'
+  import Icon from './Icon.svelte'
   import type { FileEntry } from '../stores/projects.svelte'
   import { openFilePreview } from '../stores/ui.svelte'
 
@@ -92,7 +93,7 @@
       >
         {#if row.node.dir}
           <span class="chevron" class:closed={collapsed.includes(row.node.path)} aria-hidden="true">
-            <svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" /></svg>
+            <Icon name="chevron-right" size={12} />
           </span>
         {/if}
         <FileIcon name={row.node.name} dir={row.node.dir} size={14} />
@@ -148,12 +149,10 @@
   .chevron.closed {
     transform: rotate(0deg);
   }
-  .chevron svg {
-    width: 10px;
-    height: 10px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
+  .chevron :global(svg) {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2.4;
   }
   @media (prefers-reduced-motion: reduce) {
     .chevron {

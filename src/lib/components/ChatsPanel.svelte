@@ -1,16 +1,11 @@
 <script lang="ts">
-  import { chats, createChat, deleteChat, globalChats, projectChats, renameChat, selectChat } from '../stores/chats.svelte'
-  import { projects } from '../stores/projects.svelte'
+  import Icon from './Icon.svelte'
+  import { chats, createChat, deleteChat, globalChats, renameChat, selectChat } from '../stores/chats.svelte'
 
   let editing = $state<number | null>(null)
   let draft = $state('')
-  let openProjects = $state<number[]>([])
 
   const items = $derived(globalChats())
-  const openSet = $derived(new Set(openProjects))
-  const allOpen = $derived(
-    projects.items.length > 0 && projects.items.every((project) => openSet.has(project.id)),
-  )
 
   const DATE_GROUPS = ['Today', 'Yesterday', 'Earlier this week', 'Earlier'] as const
 
@@ -33,16 +28,6 @@
     })).filter((group) => group.chats.length > 0),
   )
 
-  function toggleAll() {
-    openProjects = allOpen ? [] : projects.items.map((project) => project.id)
-  }
-
-  function toggleProject(id: number) {
-    openProjects = openSet.has(id)
-      ? openProjects.filter((project) => project !== id)
-      : [...openProjects, id]
-  }
-
   function startRename(id: number, title: string) {
     editing = id
     draft = title
@@ -59,53 +44,6 @@
 <div class="head">
   <button type="button" class="new" onclick={() => void createChat(null)}>New chat</button>
 </div>
-
-<button
-  type="button"
-  class="tree-row root"
-  aria-expanded={allOpen}
-  disabled={projects.items.length === 0}
-  onclick={toggleAll}
->
-  <span class="chevron" class:closed={!allOpen} aria-hidden="true">
-    <svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" /></svg>
-  </span>
-  <span class="name">Projects</span>
-  <span class="count">{projects.items.length}</span>
-</button>
-
-{#if allOpen || openProjects.length > 0}
-  {#each projects.items as project (project.id)}
-    {@const open = openSet.has(project.id)}
-    {@const chatsHere = projectChats(project.id)}
-    <button
-      type="button"
-      class="tree-row project"
-      aria-expanded={open}
-      onclick={() => toggleProject(project.id)}
-    >
-      <span class="chevron" class:closed={!open} aria-hidden="true">
-        <svg viewBox="0 0 16 16"><path d="M6 4l4 4-4 4" /></svg>
-      </span>
-      <span class="name">{project.name}</span>
-      <span class="count">{chatsHere.length}</span>
-    </button>
-    {#if open}
-      {#each chatsHere as chat (chat.id)}
-        <button
-          type="button"
-          class="chat-row nested"
-          class:active={chats.activeId === chat.id}
-          onclick={() => void selectChat(chat.id)}
-        >
-          <span class="name">{chat.title}</span>
-        </button>
-      {:else}
-        <p class="none">No chats in this project</p>
-      {/each}
-    {/if}
-  {/each}
-{/if}
 
 {#if items.length === 0}
   <div class="empty">
@@ -134,29 +72,32 @@
               type="button"
               class="row"
               class:active={chats.activeId === chat.id}
+              title={chat.title}
               onclick={() => void selectChat(chat.id)}
               ondblclick={() => startRename(chat.id, chat.title)}
             >
               <span class="name">{chat.title}</span>
             </button>
-            <button
-              type="button"
-              class="act"
-              aria-label="Rename chat"
-              title="Rename"
-              onclick={() => startRename(chat.id, chat.title)}
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              class="act danger"
-              aria-label="Delete chat"
-              title="Delete"
-              onclick={() => void deleteChat(chat.id)}
-            >
-              ×
-            </button>
+            <span class="acts">
+              <button
+                type="button"
+                class="act"
+                aria-label="Rename chat"
+                title="Rename"
+                onclick={() => startRename(chat.id, chat.title)}
+              >
+                <Icon name="pencil" size={12} />
+              </button>
+              <button
+                type="button"
+                class="act danger"
+                aria-label="Delete chat"
+                title="Delete"
+                onclick={() => void deleteChat(chat.id)}
+              >
+                <Icon name="x" size={12} />
+              </button>
+            </span>
           {/if}
         </li>
       {/each}
@@ -186,96 +127,6 @@
   .new:active {
     transform: scale(0.98);
   }
-  .tree-row {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-1);
-    width: 100%;
-    padding: var(--sp-1) var(--sp-2);
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-  .tree-row:hover {
-    background: var(--surface-2);
-  }
-  .tree-row.project {
-    padding-left: calc(var(--sp-2) + 14px);
-  }
-  .tree-row:disabled {
-    color: var(--disabled);
-    cursor: default;
-  }
-  .chevron {
-    display: grid;
-    flex: 0 0 12px;
-    place-items: center;
-    width: 12px;
-    height: 12px;
-    transform: rotate(90deg);
-    transition: transform var(--t-fast) var(--ease-out);
-  }
-  .chevron.closed {
-    transform: rotate(0deg);
-  }
-  .chevron svg {
-    width: 10px;
-    height: 10px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .chevron {
-      transition: none;
-    }
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-  .count {
-    color: var(--muted);
-    font-size: var(--fs-2xs);
-    font-variant-numeric: tabular-nums;
-  }
-  .chat-row {
-    display: flex;
-    width: 100%;
-    padding: var(--sp-1) var(--sp-2);
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-sm);
-    text-align: left;
-    cursor: pointer;
-  }
-  .chat-row.nested {
-    padding-left: calc(var(--sp-2) + 28px);
-  }
-  .chat-row:hover {
-    background: var(--surface-2);
-  }
-  .chat-row.active {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-    color: var(--accent-fg);
-  }
-  .none {
-    margin: 0;
-    padding: 0 var(--sp-2) var(--sp-1) calc(var(--sp-2) + 28px);
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
   .date {
     margin: var(--sp-2) 0 var(--sp-05);
     padding: 0 var(--sp-2);
@@ -299,50 +150,76 @@
   }
   .list {
     margin: 0;
-    padding: var(--sp-1);
+    padding: 0 var(--sp-1);
     list-style: none;
   }
   .item {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: 2px;
+    border-radius: var(--r-sm);
   }
+  .item:hover,
+  .item:focus-within {
+    background: var(--surface-2);
+  }
+  /* The title owns the full row; the actions ride over its tail on hover, so
+     a long chat name is not cut to make room for controls nobody is using. */
   .row {
+    display: flex;
     flex: 1;
+    align-items: center;
     min-width: 0;
     padding: var(--sp-1) var(--sp-2);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text);
-    font-size: var(--fs-md);
+    font-size: var(--fs-sm);
     text-align: left;
-  }
-  .row:hover {
-    background: var(--surface-2);
+    cursor: pointer;
   }
   .row.active {
     background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--accent-fg);
   }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .acts {
+    position: absolute;
+    inset: 0 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    padding-left: var(--sp-1);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+    background: inherit;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .item:hover .acts,
+  .item:focus-within .acts {
+    opacity: 1;
+    pointer-events: auto;
+  }
   .act {
-    width: 22px;
-    height: 22px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--muted);
-    font: inherit;
     cursor: pointer;
-    opacity: 0;
-  }
-  .item:hover .act,
-  .act:focus-visible {
-    opacity: 1;
   }
   .act:hover {
-    background: var(--surface-2);
+    background: var(--surface-3);
     color: var(--text);
   }
   .act.danger:hover {
@@ -357,6 +234,6 @@
     background: var(--surface-0);
     color: var(--text);
     font: inherit;
-    font-size: var(--fs-md);
+    font-size: var(--fs-sm);
   }
 </style>

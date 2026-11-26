@@ -9,6 +9,7 @@
     startIndex,
   } from '../stores/projects.svelte'
   import { indexState } from '../stores/index.svelte'
+  import Icon from './Icon.svelte'
 
   const activeChat = $derived(getActiveChat())
   const activeProject = $derived(getActiveProject())
@@ -47,9 +48,7 @@
           disabled={busy}
           onclick={() => void startIndex(project.id)}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M3 8a5 5 0 1 1 1.5 3.6M3 12V8h4" />
-          </svg>
+          <Icon name="refresh-cw" size={13} />
         </button>
       </header>
       {#if projects.files[project.id]?.length}
@@ -149,13 +148,5 @@
   }
   .icon-btn:disabled {
     opacity: 0.4;
-  }
-  .icon-btn svg {
-    width: 13px;
-    height: 13px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
   }
 </style>
