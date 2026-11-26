@@ -78,7 +78,7 @@
         max="480"
         value={indexing.chunkTokens}
         onchange={(e) => {
-          settings.value.indexing.chunkTokens = Math.min(480, Number(e.currentTarget.value) || 320)
+          settings.value.indexing.chunkTokens = Math.min(480, Number(e.currentTarget.value) || 256)
           changed()
         }}
       />

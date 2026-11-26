@@ -48,8 +48,8 @@ pub struct ChunkOptions {
 impl Default for ChunkOptions {
     fn default() -> Self {
         Self {
-            max_tokens: 320,
-            overlap: 45,
+            max_tokens: 256,
+            overlap: 32,
         }
     }
 }

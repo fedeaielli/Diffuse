@@ -22,7 +22,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             appearance: Appearance::default(),
             provider: Provider::default(),
             retrieval: Retrieval::default(),
@@ -208,8 +208,8 @@ impl Default for Indexing {
             debounce_ms: 500,
             max_text_bytes: 2 * 1024 * 1024,
             max_pdf_bytes: 100 * 1024 * 1024,
-            chunk_tokens: 320,
-            overlap_tokens: 45,
+            chunk_tokens: 256,
+            overlap_tokens: 32,
             excludes: Vec::new(),
         }
     }
@@ -252,6 +252,16 @@ impl AppConfig {
                         config.appearance.ui_font_size = 16;
                     }
                     config.version = 2;
+                }
+                // v3: shorter chunks keep the quadratic attention affordable.
+                if config.version < 3 {
+                    if config.indexing.chunk_tokens == 320 {
+                        config.indexing.chunk_tokens = 256;
+                    }
+                    if config.indexing.overlap_tokens == 45 {
+                        config.indexing.overlap_tokens = 32;
+                    }
+                    config.version = 3;
                 }
                 Ok(config)
             }
@@ -304,7 +314,7 @@ mod tests {
     fn missing_file_is_default_and_corrupt_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        assert_eq!(AppConfig::load(&path).unwrap().version, 2);
+        assert_eq!(AppConfig::load(&path).unwrap().version, 3);
         std::fs::write(&path, b"{not json").unwrap();
         assert!(AppConfig::load(&path).is_err());
     }
@@ -319,7 +329,7 @@ mod tests {
         std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
 
         let loaded = AppConfig::load(&path).unwrap();
-        assert_eq!(loaded.version, 2);
+        assert_eq!(loaded.version, 3);
         assert_eq!(loaded.appearance.ui_font_size, 16);
 
         let mut kept = serde_json::to_value(AppConfig::default()).unwrap();
@@ -354,5 +364,26 @@ mod tests {
         let budget = retrieval.budget();
         assert_eq!(budget.top_k, 12);
         assert_eq!(budget.max_output, 128);
+    }
+
+    #[test]
+    fn upgrades_the_old_chunk_defaults_but_keeps_custom_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(AppConfig::default()).unwrap();
+        old["version"] = 2.into();
+        old["indexing"]["chunkTokens"] = 320.into();
+        old["indexing"]["overlapTokens"] = 45.into();
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let loaded = AppConfig::load(&path).unwrap();
+        assert_eq!(loaded.indexing.chunk_tokens, 256);
+        assert_eq!(loaded.indexing.overlap_tokens, 32);
+
+        old["indexing"]["chunkTokens"] = 400.into();
+        old["indexing"]["overlapTokens"] = 20.into();
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let kept = AppConfig::load(&path).unwrap();
+        assert_eq!(kept.indexing.chunk_tokens, 400);
+        assert_eq!(kept.indexing.overlap_tokens, 20);
     }
 }

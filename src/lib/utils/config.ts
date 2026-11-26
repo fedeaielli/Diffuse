@@ -1,5 +1,5 @@
 export interface AppConfig {
-  version: 2
+  version: 3
   appearance: { theme: string; accent: string; uiFontSize: number }
   provider: {
     preset: string
@@ -40,7 +40,7 @@ export interface AppConfig {
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
-  version: 2,
+  version: 3,
   appearance: { theme: 'dark', accent: '#0078d4', uiFontSize: 16 },
   provider: {
     preset: 'ollama',
@@ -64,8 +64,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     debounceMs: 500,
     maxTextBytes: 2_097_152,
     maxPdfBytes: 104_857_600,
-    chunkTokens: 320,
-    overlapTokens: 45,
+    chunkTokens: 256,
+    overlapTokens: 32,
     excludes: [],
   },
   ui: {
