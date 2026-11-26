@@ -86,6 +86,12 @@ impl Db {
             vector_cache: RefCell::new(HashMap::new()),
         };
         db.migrate()?;
+        // No indexing job survives a restart: a stale "indexing" row would
+        // leave the project spinner stuck forever.
+        db.conn.execute(
+            "UPDATE projects SET status = 'idle' WHERE status = 'indexing'",
+            [],
+        )?;
         Ok(db)
     }
 
@@ -836,6 +842,19 @@ mod tests {
         assert!(db.projects().unwrap().is_empty());
         assert!(db.chats().unwrap().is_empty());
         assert!(db.files(project.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clears_a_stale_indexing_status_on_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        {
+            let mut db = Db::open(&path).unwrap();
+            let project = db.add_project(dir.path(), "demo").unwrap();
+            db.set_project_status(project.id, "indexing").unwrap();
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!(db.projects().unwrap()[0].status, "idle");
     }
 
     #[test]

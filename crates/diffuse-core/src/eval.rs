@@ -19,8 +19,9 @@ pub struct GoldenQuestion {
     pub question: String,
     #[serde(default)]
     pub category: String,
-    /// Relative paths that contain the answer. Empty means the question must
-    /// be answered with an abstention.
+    /// Relative paths that contain the answer. Empty marks an off-topic
+    /// question: it is scored only in FTS mode, where the lexical filter can
+    /// abstain. In hybrid and vector modes the model decides.
     #[serde(default)]
     pub expected: Vec<String>,
 }
@@ -44,6 +45,8 @@ pub struct EvalReport {
     pub mrr: f32,
     pub abstain_total: usize,
     pub abstain_correct: usize,
+    /// Off-topic questions left out of the score because the model decides.
+    pub skipped: usize,
     pub p50_ms: u128,
     pub p95_ms: u128,
     pub results: Vec<QuestionResult>,
@@ -62,6 +65,7 @@ pub fn run(
     let mut found = 0usize;
     let mut abstain_total = 0usize;
     let mut abstain_correct = 0usize;
+    let mut skipped = 0usize;
     let mut latencies: Vec<u128> = Vec::with_capacity(golden.questions.len());
 
     for question in &golden.questions {
@@ -82,10 +86,17 @@ pub fn run(
         let retrieved: Vec<String> = hits.iter().map(|hit| hit.rel_path.clone()).collect();
 
         if question.expected.is_empty() {
-            abstain_total += 1;
+            // The lexical filter still abstains in FTS mode. In hybrid and
+            // vector modes the vector list reaches the provider unfiltered, so
+            // there is no retrieval-level verdict to score.
             let correct = hits.is_empty();
-            if correct {
-                abstain_correct += 1;
+            if mode == RetrievalMode::Fts {
+                abstain_total += 1;
+                if correct {
+                    abstain_correct += 1;
+                }
+            } else {
+                skipped += 1;
             }
             results.push(QuestionResult {
                 id: question.id.clone(),
@@ -126,7 +137,7 @@ pub fn run(
         let index = ((latencies.len() - 1) as f32 * p).round() as usize;
         latencies[index]
     };
-    let answered = golden.questions.len() - abstain_total;
+    let answered = golden.questions.len() - abstain_total - skipped;
     Ok(EvalReport {
         k,
         total: golden.questions.len(),
@@ -134,6 +145,7 @@ pub fn run(
         mrr: if answered == 0 { 0.0 } else { reciprocal / answered as f32 },
         abstain_total,
         abstain_correct,
+        skipped,
         p50_ms: percentile(0.50),
         p95_ms: percentile(0.95),
         results,
@@ -210,7 +222,23 @@ mod tests {
         .unwrap();
         assert_eq!(report.recall, 1.0);
         assert!(report.mrr > 0.0);
-        assert_eq!(report.abstain_correct, 1);
+        assert_eq!(report.skipped, 1);
+        assert_eq!(report.abstain_total, 0);
         assert_eq!(report.results[0].rank, Some(1));
+
+        // FTS keeps the lexical abstention gate, so the off-topic question is
+        // scored there instead of skipped.
+        let fts = run(
+            &db,
+            Some(project.id),
+            &golden,
+            5,
+            RetrievalMode::Fts,
+            None,
+        )
+        .unwrap();
+        assert_eq!(fts.abstain_total, 1);
+        assert_eq!(fts.abstain_correct, 1);
+        assert_eq!(fts.skipped, 0);
     }
 }

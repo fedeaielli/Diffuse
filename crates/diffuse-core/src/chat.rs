@@ -865,7 +865,7 @@ mod tests {
     }
 
     #[test]
-    fn abstains_without_calling_the_provider() {
+    fn fts_abstains_without_calling_the_provider() {
         let dir = tempfile::tempdir().unwrap();
         let (mut db, chat) = seeded(dir.path());
         // Port 1 is never listening: a call here would fail loudly.
@@ -874,7 +874,10 @@ mod tests {
             Some(&FakeEmbedder::new()),
             chat.id,
             "chocolate cake recipe",
-            &Retrieval::default(),
+            &Retrieval {
+                mode: RetrievalMode::Fts,
+                ..Retrieval::default()
+            },
             &config("http://127.0.0.1:1/v1".into()),
             &AtomicBool::new(false),
             &mut |_| {},

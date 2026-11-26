@@ -55,8 +55,9 @@ pub struct SearchOptions<'a> {
     pub embedder: Option<&'a dyn Embedder>,
 }
 
-/// Hybrid retrieval: BM25 lists and cosine lists are filtered by the question's
-/// content terms, then merged with reciprocal rank fusion.
+/// Hybrid retrieval: the BM25 lists are filtered by the question's content
+/// terms, the cosine lists are not, then both are merged with reciprocal rank
+/// fusion. The model, not the lexical filter, decides when to abstain.
 pub fn search(
     db: &Db,
     scope: Option<i64>,
@@ -120,7 +121,6 @@ pub fn search(
                 .collect();
             hits.sort_by(|a, b| b.score.total_cmp(&a.score));
             hits.truncate(PER_LIST as usize);
-            retain_content_terms(&mut hits, &terms, opts.min_term_hits);
             lists.push(hits);
         }
     }
@@ -151,8 +151,9 @@ pub fn search(
     Ok(hits)
 }
 
-/// Stopword-free, accent-folded, five-character stems. A hit that shares no
-/// content term with the question is an abstention, not a weak answer.
+/// Stopword-free, accent-folded, six-character stems. Used on the FTS list
+/// only: a lexical hit that shares no content term with the question is noise,
+/// while a cosine hit is left for the model to judge.
 pub fn content_terms(question: &str) -> Vec<String> {
     let folded = fold(question);
     let mut terms: Vec<String> = Vec::new();
@@ -328,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn hybrid_finds_the_source_and_abstains_on_nothing() {
+    fn hybrid_finds_the_source_and_lets_the_model_abstain() {
         let dir = tempfile::tempdir().unwrap();
         let (db, project) = seed(dir.path());
         let embedder = FakeEmbedder::new();
@@ -347,7 +348,7 @@ mod tests {
         .unwrap();
         assert_eq!(hits[0].rel_path, "deploy.md");
 
-        let none = search(
+        let off_topic = search(
             &db,
             Some(project.id),
             "chocolate cake recipe",
@@ -359,7 +360,9 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(none.is_empty());
+        // The lexical filter no longer empties the vector list: the provider
+        // sees the hits and decides whether it can answer.
+        assert!(!off_topic.is_empty());
     }
 
     #[test]

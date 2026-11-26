@@ -173,18 +173,32 @@ fn run() -> Result<(), String> {
             if args.json {
                 println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
             } else {
-                println!(
-                    "recall@{} {:.2}  mrr {:.2}  p50 {} ms  p95 {} ms  ({} questions, {} abstentions, {}/{} correct)",
-                    report.k,
-                    report.recall,
-                    report.mrr,
-                    report.p50_ms,
-                    report.p95_ms,
-                    report.total,
-                    report.abstain_total,
-                    report.abstain_correct,
-                    report.abstain_total
-                );
+                let scored = report.total - report.skipped - report.abstain_total;
+                if report.abstain_total > 0 {
+                    println!(
+                        "recall@{} {:.2}  mrr {:.2}  p50 {} ms  p95 {} ms  ({} scored, {} abstentions, {}/{} correct)",
+                        report.k,
+                        report.recall,
+                        report.mrr,
+                        report.p50_ms,
+                        report.p95_ms,
+                        scored,
+                        report.abstain_total,
+                        report.abstain_correct,
+                        report.abstain_total
+                    );
+                } else {
+                    println!(
+                        "recall@{} {:.2}  mrr {:.2}  p50 {} ms  p95 {} ms  ({} scored, {} off-topic skipped)",
+                        report.k,
+                        report.recall,
+                        report.mrr,
+                        report.p50_ms,
+                        report.p95_ms,
+                        scored,
+                        report.skipped
+                    );
+                }
                 for result in &report.results {
                     if result.rank.is_none() && !result.expected.is_empty() {
                         println!("miss {}: {}", result.id, result.question);
