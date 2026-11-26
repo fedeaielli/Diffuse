@@ -4,6 +4,7 @@ export const indexState = $state({
   done: 0,
   total: 0,
   file: '',
+  startedAt: null as number | null,
   chunks: 0,
   modelReady: false,
   error: '',

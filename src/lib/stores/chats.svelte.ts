@@ -42,6 +42,7 @@ export interface ChatMessage {
   model: string | null
   tokensIn: number | null
   tokensOut: number | null
+  durationMs: number | null
   citationsJson: string | null
   error: string | null
 }
@@ -185,6 +186,17 @@ export async function deleteChat(id: number) {
   }
 }
 
+export async function deleteMessage(id: number) {
+  const chatId = chats.messages.find((message) => message.id === id)?.chatId
+  if (chatId === undefined) return
+  try {
+    await invoke('message_delete', { messageId: id })
+    await loadMessages(chatId)
+  } catch (error) {
+    pushToast(`Could not delete the message: ${String(error)}`, 'error', 'app')
+  }
+}
+
 export async function setChatTopK(topK: number | null) {
   const chat = getActiveChat()
   if (!chat) return
@@ -225,6 +237,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
       model: null,
       tokensIn: null,
       tokensOut: null,
+      durationMs: null,
       citationsJson: null,
       error: null,
     })
@@ -244,6 +257,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
     model: null,
     tokensIn: null,
     tokensOut: null,
+    durationMs: null,
     citationsJson: null,
     error: null,
   })

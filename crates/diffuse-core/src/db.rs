@@ -72,6 +72,19 @@ pub fn now() -> i64 {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
+        let mut db = Self::connect(path)?;
+        // No indexing job survives a restart: a stale "indexing" row would
+        // leave the project spinner stuck forever.
+        db.conn.execute(
+            "UPDATE projects SET status = 'idle' WHERE status = 'indexing'",
+            [],
+        )?;
+        Ok(db)
+    }
+
+    /// Second connection for an index run, so the UI can keep reading.
+    /// shortcut: WAL serializes writes; upgrade if a write ever exceeds busy_timeout.
+    pub fn connect(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -86,20 +99,12 @@ impl Db {
             vector_cache: RefCell::new(HashMap::new()),
         };
         db.migrate()?;
-        // No indexing job survives a restart: a stale "indexing" row would
-        // leave the project spinner stuck forever.
-        db.conn.execute(
-            "UPDATE projects SET status = 'idle' WHERE status = 'indexing'",
-            [],
-        )?;
         Ok(db)
     }
 
     fn migrate(&mut self) -> Result<()> {
         let version: i64 = self.conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version >= 1 {
-            return Ok(());
-        }
+        if version == 0 {
         self.conn.execute_batch(
             "BEGIN;
              CREATE TABLE projects (
@@ -192,6 +197,15 @@ impl Db {
              PRAGMA user_version = 1;
              COMMIT;",
         )?;
+        }
+        if version < 2 {
+            self.conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE messages ADD COLUMN duration_ms INTEGER;
+                 PRAGMA user_version = 2;
+                 COMMIT;",
+            )?;
+        }
         Ok(())
     }
 
@@ -535,7 +549,7 @@ impl Db {
     pub fn messages(&self, chat_id: i64) -> Result<Vec<StoredMessage>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, chat_id, role, content, reasoning, created_at, model,
-                    tokens_in, tokens_out, citations_json, error
+                    tokens_in, tokens_out, citations_json, error, duration_ms
              FROM messages WHERE chat_id = ?1 ORDER BY id ASC",
         )?;
         let rows = stmt.query_map(params![chat_id], |row| {
@@ -551,6 +565,7 @@ impl Db {
                 tokens_out: row.get(8)?,
                 citations_json: row.get(9)?,
                 error: row.get(10)?,
+                duration_ms: row.get(11)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -561,8 +576,8 @@ impl Db {
         self.conn.execute(
             "INSERT INTO messages
              (chat_id, role, content, reasoning, created_at, model,
-              tokens_in, tokens_out, citations_json, error)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+              tokens_in, tokens_out, citations_json, error, duration_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 chat_id,
                 message.role,
@@ -574,6 +589,7 @@ impl Db {
                 message.tokens_out,
                 message.citations_json,
                 message.error,
+                message.duration_ms,
             ],
         )?;
         Ok(StoredMessage {
@@ -588,7 +604,13 @@ impl Db {
             tokens_out: message.tokens_out,
             citations_json: message.citations_json,
             error: message.error,
+            duration_ms: message.duration_ms,
         })
+    }
+
+    pub fn delete_message(&mut self, id: i64) -> Result<()> {
+        self.conn.execute("DELETE FROM messages WHERE id = ?1", params![id])?;
+        Ok(())
     }
 
     /// Regenerate drops the last answer only; the user question stays.
@@ -882,5 +904,59 @@ mod tests {
         db.remove_project(project.id).unwrap();
         assert_eq!(db.chunk_count(project.id).unwrap(), 0);
         assert!(db.projects().unwrap().is_empty());
+    }
+
+    #[test]
+    fn second_connection_sees_commits_duration_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let mut writer = Db::open(&path).unwrap();
+        let mut reader = Db::connect(&path).unwrap();
+        let chat = writer.create_chat(None, "demo").unwrap();
+        let user = writer
+            .add_message(
+                chat.id,
+                NewMessage {
+                    role: "user".into(),
+                    content: "hi".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        writer
+            .add_message(
+                chat.id,
+                NewMessage {
+                    role: "assistant".into(),
+                    content: "hello".into(),
+                    duration_ms: Some(1234),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let messages = reader.messages(chat.id).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[1].duration_ms, Some(1234));
+        writer.delete_message(user.id).unwrap();
+        assert_eq!(reader.messages(chat.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn migrates_v1_messages_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v1.db");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "PRAGMA user_version = 1;
+             CREATE TABLE messages(id INTEGER PRIMARY KEY, chat_id INTEGER, role TEXT);",
+        )
+        .unwrap();
+        drop(conn);
+        let db = Db::connect(&path).unwrap();
+        let version: i64 = db
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 2);
     }
 }

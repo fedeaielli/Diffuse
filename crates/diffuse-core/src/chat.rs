@@ -547,6 +547,7 @@ pub struct TurnAnswer {
     pub truncated: bool,
     pub tokens_in: Option<i64>,
     pub tokens_out: Option<i64>,
+    pub duration_ms: Option<i64>,
 }
 
 /// Reads the chat, history and sources. Takes `&Db` so the caller can drop the
@@ -622,12 +623,14 @@ pub fn stream_turn(
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(AskEvent),
 ) -> Result<TurnAnswer> {
+    let started = std::time::Instant::now();
     emit(AskEvent::Sources { sources: turn.sources.clone() });
 
     if turn.sources.is_empty() {
         let content = "No indexed source matched this question.".to_string();
         emit(AskEvent::Delta { text: content.clone() });
         return Ok(TurnAnswer {
+            duration_ms: Some(started.elapsed().as_millis() as i64),
             tokens_in: Some(turn.used as i64),
             tokens_out: Some(count_tokens(&content)? as i64),
             content,
@@ -654,7 +657,9 @@ pub fn stream_turn(
         StreamEvent::Usage { .. } => {}
     };
     let outcome = stream(cfg, &turn.history, question, &turn.sources, cancel, &mut emitter);
-    answer_from_stream(content, reasoning, turn.used, &turn.sources, outcome)
+    let mut answer = answer_from_stream(content, reasoning, turn.used, &turn.sources, outcome)?;
+    answer.duration_ms = Some(started.elapsed().as_millis() as i64);
+    Ok(answer)
 }
 
 fn answer_from_stream(
@@ -668,6 +673,7 @@ fn answer_from_stream(
         Ok(outcome) => outcome,
         Err(failure) => {
             return Ok(TurnAnswer {
+                duration_ms: None,
                 content,
                 reasoning: (!reasoning.is_empty()).then_some(reasoning),
                 citations: Vec::new(),
@@ -683,6 +689,7 @@ fn answer_from_stream(
     let (content, found) = validate_citations(&outcome.content, sources);
     let citations_json = (!found.is_empty()).then(|| serde_json::to_string(&found).ok()).flatten();
     Ok(TurnAnswer {
+        duration_ms: None,
         tokens_in: Some(
             outcome
                 .prompt_tokens
@@ -714,6 +721,7 @@ pub fn persist_turn(
     let message = db.add_message(
         turn.chat_id,
         NewMessage {
+            duration_ms: answer.duration_ms,
             role: "assistant".into(),
             content: answer.content,
             reasoning: answer.reasoning,
@@ -863,6 +871,7 @@ mod tests {
         assert!(!summary.degraded);
         assert!(matches!(events.last(), Some(AskEvent::Done { .. })));
         assert_eq!(db.messages(chat.id).unwrap().len(), 1);
+        assert!(db.messages(chat.id).unwrap()[0].duration_ms.is_some());
     }
 
     #[test]

@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use diffuse_core::chat::{self, AskEvent, ChatConfig};
 use diffuse_core::chunk::ChunkOptions;
+use diffuse_core::db::Db;
 use diffuse_core::index::{index_project, IndexOptions};
 use diffuse_core::model::{FileEntry, FileKind, IndexProgress, IndexReport, Project};
 use diffuse_core::parse::{self, parse, Parsed};
@@ -295,6 +296,13 @@ pub fn chat_delete(state: State<'_, Arc<AppState>>, chat_id: i64) -> Result<()> 
 }
 
 #[tauri::command]
+pub fn message_delete(state: State<'_, Arc<AppState>>, message_id: i64) -> Result<()> {
+    lock(&state.db)?
+        .delete_message(message_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn chat_set_top_k(
     state: State<'_, Arc<AppState>>,
     chat_id: i64,
@@ -498,10 +506,12 @@ pub async fn index_start(
             let embedder = state
                 .embedder()
                 .ok_or_else(|| "Download the embedding model in Settings → Models first".to_string())?;
-            let project = lock(&state.db)?
-                .project(project_id)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| "project not found".to_string())?;
+            let project = {
+                let db = lock(&state.db)?;
+                db.project(project_id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| "project not found".to_string())?
+            };
             let indexing = lock(&state.config)?.indexing.clone();
             let options = IndexOptions {
                 walk: WalkOptions {
@@ -514,7 +524,8 @@ pub async fn index_start(
                     overlap: indexing.overlap_tokens as usize,
                 },
             };
-            let mut db = lock(&state.db)?;
+            let mut db =
+                Db::connect(&state.data_dir.join("diffuse.db")).map_err(|e| e.to_string())?;
             let report = index_project(
                 &mut db,
                 &project,

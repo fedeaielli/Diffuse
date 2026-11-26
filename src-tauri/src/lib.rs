@@ -59,6 +59,7 @@ pub fn run() {
             commands::chat_create,
             commands::chat_rename,
             commands::chat_delete,
+            commands::message_delete,
             commands::chat_messages,
             commands::chat_set_top_k,
             commands::chat_send,

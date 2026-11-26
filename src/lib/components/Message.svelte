@@ -3,16 +3,39 @@
   import DOMPurify from 'dompurify'
   import hljs from 'highlight.js/lib/common'
   import 'highlight.js/styles/github-dark.css'
-  import { citationsOf, type ChatMessage } from '../stores/chats.svelte'
+  import { chats, citationsOf, deleteMessage, regenerate, type ChatMessage } from '../stores/chats.svelte'
   import { confirmDialog } from '../stores/confirm.svelte'
+  import { pushToast } from '../stores/toasts.svelte'
   import { openPreview } from '../stores/ui.svelte'
   import { openExternal } from '../utils/open'
+  import Icon from './Icon.svelte'
 
   const { message, streaming = false }: { message: ChatMessage; streaming?: boolean } = $props()
   const citations = $derived(citationsOf(message))
   const isUser = $derived(message.role === 'user')
+  const canRegenerate = $derived(
+    !isUser && !streaming && !chats.streaming && chats.messages.at(-1)?.id === message.id,
+  )
+  const duration = $derived(
+    message.durationMs === null ? '' : `${(message.durationMs / 1000).toFixed(1)} s`,
+  )
+  const tps = $derived(
+    message.tokensOut && message.durationMs && message.durationMs >= 500 && !message.error
+      ? Math.round(message.tokensOut / (message.durationMs / 1000))
+      : null,
+  )
 
   let body = $state<HTMLDivElement | null>(null)
+
+  async function copy() {
+    const text = isUser ? message.content : (body?.innerText ?? message.content)
+    try {
+      await navigator.clipboard.writeText(text)
+      pushToast('Copied.', 'success', 'app')
+    } catch {
+      pushToast('Could not copy the message.', 'error', 'app')
+    }
+  }
 
   // Sources are data, not instructions: images and embeds are stripped before
   // the HTML reaches the DOM, so nothing remote is fetched by rendering.
@@ -86,6 +109,24 @@
           [{citation.index}] {citation.path.split('/').at(-1)}:{citation.locator}
         </button>
       {/each}
+    </div>
+  {/if}
+  {#if !streaming && message.id > 0}
+    <div class="actions">
+      <button type="button" class="icon-btn" aria-label="Copy message" title="Copy" onclick={() => void copy()}>
+        <Icon name="copy" size={14} />
+      </button>
+      {#if canRegenerate}
+        <button type="button" class="icon-btn" aria-label="Regenerate answer" title="Regenerate" onclick={() => void regenerate()}>
+          <Icon name="rotate-ccw" size={14} />
+        </button>
+      {/if}
+      <button type="button" class="icon-btn" aria-label="Delete message" title="Delete" onclick={() => void deleteMessage(message.id)}>
+        <Icon name="trash-2" size={14} />
+      </button>
+      {#if duration}
+        <span class="meta">{duration}{#if tps} · {tps} t/s{/if}</span>
+      {/if}
     </div>
   {/if}
 </article>
@@ -187,6 +228,26 @@
     margin: 0;
     color: var(--err);
     font-size: var(--fs-sm);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    opacity: 0;
+  }
+  .message:hover .actions,
+  .message:focus-within .actions {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .actions {
+      opacity: 1;
+    }
+  }
+  .meta {
+    color: var(--muted);
+    font-family: var(--font-mono, monospace);
+    font-size: var(--fs-xs);
   }
 
   /* Markdown, sanitized before it lands here. */

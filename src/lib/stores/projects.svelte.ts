@@ -119,6 +119,7 @@ export async function startIndex(projectId: number) {
   indexState.done = 0
   indexState.total = 0
   indexState.file = ''
+  indexState.startedAt = Date.now()
   indexState.projectId = projectId
   const channel = new Channel<IndexEvent>()
   channel.onmessage = (event) => {
@@ -182,6 +183,7 @@ export async function listenIndexEvents() {
         indexState.error = ''
         indexState.done = 0
         indexState.total = 0
+        indexState.startedAt = Date.now()
         indexState.file = 'Watching for changes…'
         return
       }

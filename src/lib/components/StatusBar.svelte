@@ -9,6 +9,20 @@
   const provider = $derived(settings.value.provider)
   const embedded = $derived(indexState.modelReady)
   const watcher = $derived(settings.value.indexing.watch)
+  let elapsed = $state(0)
+
+  $effect(() => {
+    if (indexState.status !== 'indexing') return
+    const started = indexState.startedAt ?? Date.now()
+    const tick = () => (elapsed = Math.floor((Date.now() - started) / 1000))
+    tick()
+    const handle = setInterval(tick, 1000)
+    return () => clearInterval(handle)
+  })
+
+  function clock(seconds: number) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  }
 </script>
 
 <footer class="bar">
@@ -20,7 +34,7 @@
   >
     <span class="dot" class:busy={indexState.status === 'indexing'} class:err={indexState.status === 'error'}></span>
     {indexState.status === 'indexing'
-      ? `Indexing ${indexState.done}/${indexState.total}`
+      ? `Indexing ${indexState.done}/${indexState.total}${indexState.startedAt ? ` · ${clock(elapsed)}` : ''}`
       : indexState.status === 'error'
         ? 'Index error'
         : embedded

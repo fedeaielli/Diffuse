@@ -185,11 +185,13 @@ pub struct StoredMessage {
     pub tokens_out: Option<i64>,
     pub citations_json: Option<String>,
     pub error: Option<String>,
+    pub duration_ms: Option<i64>,
 }
 
 /// Everything a finished turn persists; `None` fields stay NULL.
 #[derive(Debug, Clone, Default)]
 pub struct NewMessage {
+    pub duration_ms: Option<i64>,
     pub role: String,
     pub content: String,
     pub reasoning: Option<String>,

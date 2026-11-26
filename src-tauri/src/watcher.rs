@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use diffuse_core::chunk::ChunkOptions;
+use diffuse_core::db::Db;
 use diffuse_core::index::{index_project, IndexOptions};
 use diffuse_core::model::Project;
 use diffuse_core::walk::WalkOptions;
@@ -68,13 +69,12 @@ fn reindex(state: &AppState, project_id: i64) {
     }
     let result = (|| -> Result<(), String> {
         let config = state.config.lock().map_err(|_| "config lock poisoned")?.clone();
-        let project = state
-            .db
-            .lock()
-            .map_err(|_| "db lock poisoned")?
-            .project(project_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "project removed".to_string())?;
+        let project = {
+            let db = state.db.lock().map_err(|_| "db lock poisoned")?;
+            db.project(project_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "project removed".to_string())?
+        };
         let options = IndexOptions {
             walk: WalkOptions {
                 max_text_bytes: config.indexing.max_text_bytes,
@@ -86,7 +86,8 @@ fn reindex(state: &AppState, project_id: i64) {
                 overlap: config.indexing.overlap_tokens as usize,
             },
         };
-        let mut db = state.db.lock().map_err(|_| "db lock poisoned")?;
+        let mut db =
+            Db::connect(&state.data_dir.join("diffuse.db")).map_err(|e| e.to_string())?;
         let report = index_project(&mut db, &project, embedder.as_ref(), &options, &cancel, |_| {})
             .map_err(|e| {
                 let _ = db.set_project_status(project_id, "error");
