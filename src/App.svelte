@@ -200,7 +200,7 @@
       if (e.key === '3') {
         ui.activeView = 'chats'
         ui.sidebarOpen = true
-        ui.projectsMenuOpen = true
+        ui.revealProjects = true
       } else {
         selectView(e.key === '1' ? 'chats' : 'files')
       }

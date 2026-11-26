@@ -21,8 +21,8 @@ export const ui = $state({
   settingsOpen: false,
   settingsTab: 'appearance' as SettingsTab,
   commandOpen: false,
-  // Set by Ctrl+3 / the command palette so the flyout can open itself.
-  projectsMenuOpen: false,
+  // Set by Ctrl+3 / the command palette so the projects folder reveals itself.
+  revealProjects: false,
   theme: 'dark',
   accent: '#0078d4',
   preview: null as Citation | null,

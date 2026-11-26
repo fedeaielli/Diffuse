@@ -222,6 +222,8 @@ pub struct Ui {
     pub sidebar_width: u32,
     pub right_panel_open: bool,
     pub right_panel_width: u32,
+    pub projects_open: bool,
+    pub expanded_projects: Vec<i64>,
 }
 
 impl Default for Ui {
@@ -231,6 +233,8 @@ impl Default for Ui {
             sidebar_width: 260,
             right_panel_open: true,
             right_panel_width: 320,
+            projects_open: true,
+            expanded_projects: Vec::new(),
         }
     }
 }
@@ -322,6 +326,20 @@ mod tests {
         kept["appearance"]["uiFontSize"] = 14.into();
         std::fs::write(&path, serde_json::to_vec(&kept).unwrap()).unwrap();
         assert_eq!(AppConfig::load(&path).unwrap().appearance.ui_font_size, 14);
+    }
+
+    #[test]
+    fn missing_project_tree_keys_get_their_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut old = serde_json::to_value(AppConfig::default()).unwrap();
+        old["ui"].as_object_mut().unwrap().remove("projectsOpen");
+        old["ui"].as_object_mut().unwrap().remove("expandedProjects");
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+
+        let loaded = AppConfig::load(&path).unwrap();
+        assert!(loaded.ui.projects_open);
+        assert!(loaded.ui.expanded_projects.is_empty());
     }
 
     #[test]

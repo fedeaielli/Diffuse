@@ -28,12 +28,12 @@
     { label: 'Show chats', hint: 'Ctrl+1', run: () => selectView('chats') },
     { label: 'Show files', hint: 'Ctrl+2', run: () => selectView('files') },
     {
-      label: 'Projects menu',
+      label: 'Show projects',
       hint: 'Ctrl+3',
       run: () => {
         ui.activeView = 'chats'
         ui.sidebarOpen = true
-        ui.projectsMenuOpen = true
+        ui.revealProjects = true
       },
     },
     { label: 'Toggle RAG panel', hint: 'Ctrl+Shift+B', run: toggleRightPanel },

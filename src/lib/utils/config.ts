@@ -32,6 +32,8 @@ export interface AppConfig {
     sidebarWidth: number
     rightPanelOpen: boolean
     rightPanelWidth: number
+    projectsOpen: boolean
+    expandedProjects: number[]
   }
   profile: { name: string; initials: string }
   onboarded: boolean
@@ -71,6 +73,8 @@ export const DEFAULT_CONFIG: AppConfig = {
     sidebarWidth: 260,
     rightPanelOpen: true,
     rightPanelWidth: 320,
+    projectsOpen: true,
+    expandedProjects: [],
   },
   profile: { name: 'You', initials: 'DF' },
   onboarded: false,

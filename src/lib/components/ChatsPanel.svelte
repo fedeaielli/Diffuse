@@ -1,12 +1,28 @@
 <script lang="ts">
+  import { tick } from 'svelte'
+  import FileIcon from './FileIcon.svelte'
   import Icon from './Icon.svelte'
-  import ProjectsMenu from './ProjectsMenu.svelte'
-  import { chats, createChat, deleteChat, globalChats, renameChat, selectChat } from '../stores/chats.svelte'
+  import {
+    chats,
+    createChat,
+    deleteChat,
+    globalChats,
+    projectChats,
+    renameChat,
+    selectChat,
+    type Chat,
+  } from '../stores/chats.svelte'
+  import { addProject, projects, removeProject, startIndex } from '../stores/projects.svelte'
+  import { indexState } from '../stores/index.svelte'
+  import { saveSettingsSoon, settings } from '../stores/settings.svelte'
+  import { ui } from '../stores/ui.svelte'
 
   let editing = $state<number | null>(null)
   let draft = $state('')
+  let projectsRow = $state<HTMLButtonElement>()
 
   const items = $derived(globalChats())
+  const busy = $derived(indexState.status === 'indexing')
 
   const DATE_GROUPS = ['Today', 'Yesterday', 'Earlier this week', 'Earlier'] as const
 
@@ -29,6 +45,32 @@
     })).filter((group) => group.chats.length > 0),
   )
 
+  function toggleProjects() {
+    settings.value.ui.projectsOpen = !settings.value.ui.projectsOpen
+    saveSettingsSoon()
+  }
+
+  function expanded(id: number) {
+    return settings.value.ui.expandedProjects.includes(id)
+  }
+
+  function toggleProject(id: number) {
+    const open = settings.value.ui.expandedProjects
+    settings.value.ui.expandedProjects = open.includes(id)
+      ? open.filter((item) => item !== id)
+      : [...open, id]
+    saveSettingsSoon()
+  }
+
+  // Ctrl+3 and the command palette reveal the folder even if it was closed.
+  $effect(() => {
+    if (!ui.revealProjects) return
+    ui.revealProjects = false
+    settings.value.ui.projectsOpen = true
+    saveSettingsSoon()
+    void tick().then(() => projectsRow?.focus())
+  })
+
   function startRename(id: number, title: string) {
     editing = id
     draft = title
@@ -45,67 +87,165 @@
 <div class="head">
   <button type="button" class="new" onclick={() => void createChat(null)}>New chat</button>
 </div>
-<ProjectsMenu />
 
-{#if items.length === 0}
-  <div class="empty">
-    <p class="title">No global chats yet</p>
-    <p class="hint">Chats that search every project will appear here.</p>
+<section class="projects">
+  <div class="project-toggle">
+    <button
+      bind:this={projectsRow}
+      type="button"
+      class="folder"
+      aria-expanded={settings.value.ui.projectsOpen}
+      onclick={toggleProjects}
+    >
+      <span class="chevron" class:closed={!settings.value.ui.projectsOpen} aria-hidden="true">
+        <Icon name="chevron-right" size={12} />
+      </span>
+      <FileIcon name="projects" dir size={14} />
+      <span class="name">Projects</span>
+      <span class="count">{projects.items.length}</span>
+    </button>
+    <button
+      type="button"
+      class="act"
+      aria-label="Add project"
+      title="Add project"
+      onclick={() => void addProject()}
+    >
+      <Icon name="plus" size={12} />
+    </button>
   </div>
-{:else}
-  {#each groups as group (group.label)}
-    <p class="date">{group.label}</p>
-    <ul class="list">
-      {#each group.chats as chat (chat.id)}
-        <li class="item">
-          {#if editing === chat.id}
-            <input
-              class="rename"
-              bind:value={draft}
-              aria-label="Chat title"
-              onblur={() => void commitRename()}
-              onkeydown={(event) => {
-                if (event.key === 'Enter') void commitRename()
-                if (event.key === 'Escape') editing = null
-              }}
-            />
-          {:else}
-            <button
-              type="button"
-              class="row"
-              class:active={chats.activeId === chat.id}
-              title={chat.title}
-              onclick={() => void selectChat(chat.id)}
-              ondblclick={() => startRename(chat.id, chat.title)}
-            >
-              <span class="name">{chat.title}</span>
-            </button>
-            <span class="acts">
+
+  {#if settings.value.ui.projectsOpen}
+    {#if projects.items.length === 0}
+      <p class="note">No projects yet. Add a folder to index its files.</p>
+    {:else}
+      <ul class="tree">
+        {#each projects.items as project (project.id)}
+          {@const chatsHere = projectChats(project.id)}
+          <li>
+            <div class="project-row">
               <button
                 type="button"
-                class="act"
-                aria-label="Rename chat"
-                title="Rename"
-                onclick={() => startRename(chat.id, chat.title)}
+                class="folder child"
+                aria-expanded={expanded(project.id)}
+                title={project.path}
+                onclick={() => toggleProject(project.id)}
               >
-                <Icon name="pencil" size={12} />
+                <span class="chevron" class:closed={!expanded(project.id)} aria-hidden="true">
+                  <Icon name="chevron-right" size={12} />
+                </span>
+                <FileIcon name={project.name} dir size={14} />
+                <span class="name">{project.name}</span>
+                <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
+                <span class="count">{chatsHere.length}</span>
               </button>
-              <button
-                type="button"
-                class="act danger"
-                aria-label="Delete chat"
-                title="Delete"
-                onclick={() => void deleteChat(chat.id)}
-              >
-                <Icon name="x" size={12} />
-              </button>
-            </span>
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/each}
-{/if}
+              <span class="acts">
+                <button
+                  type="button"
+                  class="act"
+                  aria-label="Reindex {project.name}"
+                  title="Reindex"
+                  disabled={busy}
+                  onclick={() => void startIndex(project.id)}
+                >
+                  <Icon name="refresh-cw" size={12} />
+                </button>
+                <button
+                  type="button"
+                  class="act danger"
+                  aria-label="Remove {project.name}"
+                  title="Remove"
+                  onclick={() => void removeProject(project.id)}
+                >
+                  <Icon name="x" size={12} />
+                </button>
+              </span>
+            </div>
+            {#if expanded(project.id)}
+              <ul class="chat-list">
+                {#each chatsHere as chat (chat.id)}
+                  {@render chatRow(chat)}
+                {/each}
+                <li>
+                  <button type="button" class="row add" onclick={() => void createChat(project.id)}>
+                    <Icon name="plus" size={12} />
+                    <span class="name">New chat</span>
+                  </button>
+                </li>
+              </ul>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+</section>
+
+<section class="globals">
+  <p class="date">Chats</p>
+  {#if items.length === 0}
+    <div class="empty">
+      <p class="hint">Chats that search every project will appear here.</p>
+    </div>
+  {:else}
+    {#each groups as group (group.label)}
+      <p class="date sub">{group.label}</p>
+      <ul class="list">
+        {#each group.chats as chat (chat.id)}
+          {@render chatRow(chat)}
+        {/each}
+      </ul>
+    {/each}
+  {/if}
+</section>
+
+{#snippet chatRow(chat: Chat)}
+  <li class="item">
+    {#if editing === chat.id}
+      <input
+        class="rename"
+        bind:value={draft}
+        aria-label="Chat title"
+        onblur={() => void commitRename()}
+        onkeydown={(event) => {
+          if (event.key === 'Enter') void commitRename()
+          if (event.key === 'Escape') editing = null
+        }}
+      />
+    {:else}
+      <button
+        type="button"
+        class="row"
+        class:active={chats.activeId === chat.id}
+        title={chat.title}
+        onclick={() => void selectChat(chat.id)}
+        ondblclick={() => startRename(chat.id, chat.title)}
+      >
+        <span class="name">{chat.title}</span>
+      </button>
+      <span class="acts">
+        <button
+          type="button"
+          class="act"
+          aria-label="Rename chat"
+          title="Rename"
+          onclick={() => startRename(chat.id, chat.title)}
+        >
+          <Icon name="pencil" size={12} />
+        </button>
+        <button
+          type="button"
+          class="act danger"
+          aria-label="Delete chat"
+          title="Delete"
+          onclick={() => void deleteChat(chat.id)}
+        >
+          <Icon name="x" size={12} />
+        </button>
+      </span>
+    {/if}
+  </li>
+{/snippet}
 
 <style>
   .head {
@@ -129,6 +269,75 @@
   .new:active {
     transform: scale(0.98);
   }
+  .projects {
+    padding-bottom: var(--sp-1);
+    border-bottom: 1px solid var(--divider);
+  }
+  .project-toggle,
+  .project-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding-right: var(--sp-1);
+    border-radius: var(--r-sm);
+  }
+  .project-toggle:hover,
+  .project-row:hover,
+  .project-row:focus-within {
+    background: var(--surface-2);
+  }
+  .folder {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--sp-1);
+    min-width: 0;
+    padding: var(--sp-1) var(--sp-1);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .folder.child {
+    padding-left: calc(var(--sp-1) + 12px);
+  }
+  .chevron {
+    display: grid;
+    flex: 0 0 12px;
+    place-items: center;
+    width: 12px;
+    height: 12px;
+    transform: rotate(90deg);
+    transition: transform var(--t-fast) var(--ease-out);
+  }
+  .chevron.closed {
+    transform: rotate(0deg);
+  }
+  .chevron :global(svg) {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2.4;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .chevron {
+      transition: none;
+    }
+  }
+  .tree,
+  .chat-list,
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chat-list {
+    padding-left: 12px;
+  }
   .date {
     margin: var(--sp-2) 0 var(--sp-05);
     padding: 0 var(--sp-2);
@@ -137,24 +346,52 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  .empty {
-    padding: var(--sp-4) var(--sp-3);
-    color: var(--muted);
+  .date.sub {
+    margin-top: var(--sp-2);
+    font-size: var(--fs-xs);
+    letter-spacing: 0;
+    text-transform: none;
   }
-  .title {
-    margin: 0 0 var(--sp-1);
-    color: var(--text);
-    font-size: var(--fs-md);
+  .note {
+    margin: 0;
+    padding: 0 var(--sp-2) var(--sp-1) calc(var(--sp-2) + 12px);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .empty {
+    padding: var(--sp-2) var(--sp-3);
+    color: var(--muted);
   }
   .hint {
     margin: 0;
     font-size: var(--fs-sm);
   }
-  .list {
-    margin: 0;
-    padding: 0 var(--sp-1);
-    list-style: none;
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
+  .count {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .dot {
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .dot.busy {
+    background: var(--warn);
+  }
+  .dot.err {
+    background: var(--err);
+  }
+  /* The title owns the full row; the actions ride over its tail on hover, so
+     a long chat name is not cut to make room for controls nobody is using. */
   .item {
     position: relative;
     display: flex;
@@ -164,12 +401,11 @@
   .item:focus-within {
     background: var(--surface-2);
   }
-  /* The title owns the full row; the actions ride over its tail on hover, so
-     a long chat name is not cut to make room for controls nobody is using. */
   .row {
     display: flex;
     flex: 1;
     align-items: center;
+    gap: var(--sp-1);
     min-width: 0;
     padding: var(--sp-1) var(--sp-2);
     border: 0;
@@ -180,16 +416,15 @@
     text-align: left;
     cursor: pointer;
   }
+  .row.add {
+    color: var(--muted);
+  }
+  .row.add:hover {
+    color: var(--text);
+  }
   .row.active {
     background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--accent-fg);
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
   }
   .acts {
     position: absolute;
@@ -204,7 +439,9 @@
     pointer-events: none;
   }
   .item:hover .acts,
-  .item:focus-within .acts {
+  .item:focus-within .acts,
+  .project-row:hover .acts,
+  .project-row:focus-within .acts {
     opacity: 1;
     pointer-events: auto;
   }
@@ -220,9 +457,12 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .act:hover {
+  .act:hover:not(:disabled) {
     background: var(--surface-3);
     color: var(--text);
+  }
+  .act:disabled {
+    opacity: 0.3;
   }
   .act.danger:hover {
     color: var(--err);
