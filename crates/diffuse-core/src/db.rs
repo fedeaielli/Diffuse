@@ -7,7 +7,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::Result;
-use crate::model::{Chat, Chunk, FileEntry, FileKind, FileStatus, Hit, NewMessage, Project, StoredMessage};
+use crate::model::{
+    locator_text, Chat, Chunk, FileEntry, FileKind, FileStatus, Hit, NewMessage, Project,
+    StoredMessage,
+};
 
 pub struct Db {
     conn: Connection,
@@ -402,17 +405,6 @@ impl Db {
         Ok(stale.len())
     }
 
-    pub fn clear_project(&mut self, project_id: i64) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM files WHERE project_id = ?1", params![project_id])?;
-        self.conn.execute(
-            "INSERT INTO meta(key, value) VALUES (?1, '1')
-             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
-            params![format!("generation:{project_id}")],
-        )?;
-        Ok(())
-    }
-
     pub fn generation(&self, project_id: i64) -> Result<i64> {
         let value: Option<String> = self
             .conn
@@ -428,17 +420,6 @@ impl Db {
     pub fn chunk_count(&self, project_id: i64) -> Result<i64> {
         Ok(self.conn.query_row(
             "SELECT COUNT(*) FROM chunks c JOIN files f ON f.id = c.file_id
-             WHERE f.project_id = ?1",
-            params![project_id],
-            |row| row.get(0),
-        )?)
-    }
-
-    pub fn embedded_count(&self, project_id: i64) -> Result<i64> {
-        Ok(self.conn.query_row(
-            "SELECT COUNT(*) FROM embeddings e
-             JOIN chunks c ON c.id = e.chunk_id
-             JOIN files f ON f.id = c.file_id
              WHERE f.project_id = ?1",
             params![project_id],
             |row| row.get(0),
@@ -462,11 +443,7 @@ impl Db {
             let kind: String = row.get(2)?;
             let start: i64 = row.get(3)?;
             let end: i64 = row.get(4)?;
-            let locator = if kind == "page" {
-                format!("p. {start}–{end}")
-            } else {
-                format!("L{start}–{end}")
-            };
+            let locator = locator_text(&kind, start, end);
             let rank: f64 = row.get(8)?;
             Ok(Hit {
                 chunk_id: row.get(0)?,
@@ -647,11 +624,7 @@ impl Db {
             let kind: String = row.get(2)?;
             let start: i64 = row.get(3)?;
             let end: i64 = row.get(4)?;
-            let locator = if kind == "page" {
-                format!("p. {start}–{end}")
-            } else {
-                format!("L{start}–{end}")
-            };
+            let locator = locator_text(&kind, start, end);
             let bytes: Vec<u8> = row.get(8)?;
             let values = bytes
                 .chunks_exact(4)

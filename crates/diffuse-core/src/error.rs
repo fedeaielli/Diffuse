@@ -14,8 +14,6 @@ pub enum Error {
     PathEscape(String),
     #[error("refusing a filesystem, home or system directory: {}", .0.display())]
     UnsafeRoot(PathBuf),
-    #[error("file is too large: {0}")]
-    TooLarge(String),
     #[error("keyring unavailable: {0}")]
     Keyring(String),
     #[error("tokenizer: {0}")]

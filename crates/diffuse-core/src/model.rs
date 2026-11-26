@@ -91,12 +91,18 @@ pub struct Chunk {
     pub locator_end: i64,
 }
 
+/// The one place line/page locators are formatted. Database rows keep the
+/// kind and numbers apart, so search results build them here too.
+pub fn locator_text(kind: &str, start: i64, end: i64) -> String {
+    match kind {
+        "page" => format!("p. {start}–{end}"),
+        _ => format!("L{start}–{end}"),
+    }
+}
+
 impl Chunk {
     pub fn locator(&self) -> String {
-        match self.locator_kind {
-            "page" => format!("p. {}–{}", self.locator_start, self.locator_end),
-            _ => format!("L{}–{}", self.locator_start, self.locator_end),
-        }
+        locator_text(self.locator_kind, self.locator_start, self.locator_end)
     }
 }
 

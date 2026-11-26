@@ -582,11 +582,22 @@ textarea {
   *,
   *::before,
   *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-    animation-delay: 0.01ms !important;
+    /* Keep colour and opacity feedback; movement is what has to go. */
+    transition-property: opacity, color, background-color, border-color, outline-color,
+      box-shadow !important;
+    transition-duration: var(--t-fast) !important;
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     scroll-behavior: auto !important;
+  }
+  /* Panels arrive as a short cross-fade instead of a slide or a scale. */
+  .modal,
+  .dialog,
+  .drawer,
+  .palette,
+  .menu {
+    animation: gp-fade-in var(--t-fast) var(--ease-out) !important;
   }
   /* Progress must stay visible: slower beats frozen, which reads as broken.
      The circle carries its own dash keyframe, so it needs naming too. */
