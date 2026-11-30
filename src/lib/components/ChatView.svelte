@@ -13,13 +13,11 @@
   } from '../stores/chats.svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import { getActiveProject, loadFiles, projectById, projects } from '../stores/projects.svelte'
-  import { settings } from '../stores/settings.svelte'
-  import { ui, toggleRightPanel, toggleSidebar } from '../stores/ui.svelte'
+  import { ui, toggleSidebar } from '../stores/ui.svelte'
   import { suggestionsFor } from '../utils/suggestions'
 
   const activeChat = $derived(getActiveChat())
   const activeProject = $derived(getActiveProject())
-  const model = $derived(settings.value.provider.model || 'No model')
   const hasMessages = $derived(chats.messages.length > 0)
   let scroller: HTMLDivElement | null = $state(null)
   let atBottom = $state(true)
@@ -79,7 +77,6 @@
     {/if}
     <h1 title={activeChat?.title ?? 'New chat'}>{activeChat?.title ?? 'New chat'}</h1>
     <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
-    <span class="chip model">{model}</span>
     <span class="spacer"></span>
     <button
       type="button"
@@ -100,16 +97,6 @@
     >
       <Icon name="rotate-ccw" size={14} />
     </button>
-    {#if !ui.rightPanelOpen}
-      <button
-        type="button"
-        class="icon-btn"
-        aria-label="Show RAG panel (Ctrl+Shift+B)"
-        onclick={toggleRightPanel}
-      >
-        <Icon name="panel-right" size={14} />
-      </button>
-    {/if}
   </header>
 
   <div class="body" bind:this={scroller} onscroll={onScroll}>
@@ -127,6 +114,7 @@
             : 'Every answer cites the source it came from.'}
         </p>
         <div class="suggestions">
+          <p class="group"><Icon name="sparkles" size={12} /> Suggested</p>
           {#each suggestions as suggestion (suggestion)}
             <button
               type="button"
@@ -202,15 +190,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .chip.model {
-    max-width: 12rem;
-  }
   /* Metadata gives way before the title does. */
-  @container (max-width: 720px) {
-    .chip.model {
-      display: none;
-    }
-  }
   @container (max-width: 560px) {
     .chip {
       display: none;
@@ -247,23 +227,35 @@
   }
   .suggestions {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
+    flex-direction: column;
+    align-items: flex-start;
     gap: var(--sp-1);
     margin-top: var(--sp-2);
   }
+  .group {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
   .suggestion {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
     padding: var(--sp-1) var(--sp-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-pill);
-    background: var(--surface-1);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: var(--fs-sm);
+    font-size: var(--fs-md);
+    text-align: left;
     cursor: pointer;
   }
   .suggestion:hover {
-    border-color: var(--accent);
+    background: var(--surface-2);
   }
   .jump {
     align-self: center;

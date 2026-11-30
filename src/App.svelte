@@ -5,7 +5,6 @@
   import ActivityBar from './lib/components/ActivityBar.svelte'
   import Sidebar from './lib/components/Sidebar.svelte'
   import ChatView from './lib/components/ChatView.svelte'
-  import RightPanel from './lib/components/RightPanel.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import Settings from './lib/components/Settings.svelte'
   import Toasts from './lib/components/Toasts.svelte'
@@ -13,7 +12,7 @@
   import CommandPalette from './lib/components/CommandPalette.svelte'
   import Onboarding from './lib/components/Onboarding.svelte'
   import FilePreview from './lib/components/FilePreview.svelte'
-  import { ui, toggleSidebar, toggleRightPanel, openSettings, selectView } from './lib/stores/ui.svelte'
+  import { ui, toggleSidebar, openSettings, selectView } from './lib/stores/ui.svelte'
   import { loadSettings, saveSettingsSoon, settings } from './lib/stores/settings.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { chats, loadChats, newChatForScope, selectChat, stopStreaming } from './lib/stores/chats.svelte'
@@ -25,16 +24,12 @@
 
   const MIN_LEFT = 180
   const MAX_LEFT = 420
-  const MIN_RIGHT = 280
-  const MAX_RIGHT = 420
   const MIN_CHAT = 360
   // Below this the panels are drawers: two columns leave no chat at all.
   const NARROW = 720
 
-  type Side = 'left' | 'right'
-
   let drag = $state<null | {
-    side: Side
+    side: 'left'
     x: number
     width: number
     min: number
@@ -45,24 +40,21 @@
   }>(null)
   let springFrame = 0
 
-  const shownLeft = $derived(drag?.side === 'left' ? drag.preview : ui.sidebarWidth)
-  const shownRight = $derived(drag?.side === 'right' ? drag.preview : ui.rightPanelWidth)
+  const shownLeft = $derived(drag ? drag.preview : ui.sidebarWidth)
   const leftWidth = $derived(
     ui.sidebarOpen ? `calc(var(--w-activitybar) + ${shownLeft}px)` : 'var(--w-activitybar)',
   )
 
-  function startResize(side: Side, e: PointerEvent) {
-    if (e.button !== 0) return
-    const open = side === 'left' ? ui.sidebarOpen : ui.rightPanelOpen
-    if (!open) return
+  function startResize(e: PointerEvent) {
+    if (e.button !== 0 || !ui.sidebarOpen) return
     e.preventDefault()
-    const width = side === 'left' ? ui.sidebarWidth : ui.rightPanelWidth
+    const width = ui.sidebarWidth
     drag = {
-      side,
+      side: 'left',
       x: e.clientX,
       width,
-      min: side === 'left' ? MIN_LEFT : MIN_RIGHT,
-      max: side === 'left' ? MAX_LEFT : MAX_RIGHT,
+      min: MIN_LEFT,
+      max: MAX_LEFT,
       preview: width,
       raw: width,
       samples: [{ t: performance.now(), width }],
@@ -72,7 +64,7 @@
   function moveResize(e: PointerEvent) {
     if (!drag) return
     const dx = e.clientX - drag.x
-    const raw = drag.side === 'left' ? drag.width + dx : drag.width - dx
+    const raw = drag.width + dx
     drag.raw = raw
     drag.preview = Math.round(resist(raw, drag.min, drag.max))
     const now = performance.now()
@@ -99,11 +91,10 @@
 
   /// Critically damped spring with the release velocity handed off, so the
   /// panel keeps moving at the speed of the finger.
-  function springTo(side: Side, from: number, target: number, velocity: number) {
+  function springTo(from: number, target: number, velocity: number) {
     cancelAnimationFrame(springFrame)
     const apply = (value: number) => {
-      if (side === 'left') ui.sidebarWidth = value
-      else ui.rightPanelWidth = value
+      ui.sidebarWidth = value
     }
     if (prefersReducedMotion.current) {
       apply(target)
@@ -133,27 +124,20 @@
 
   function endResize() {
     if (!drag) return
-    const { side, min, max, preview, samples } = drag
+    const { min, max, preview, samples } = drag
     const velocity = releaseVelocity(samples)
     const projected = preview + project(velocity)
     const close = projected < min
     const target = close ? min : Math.round(Math.min(max, Math.max(min, projected)))
-    if (side === 'left') ui.sidebarWidth = preview
-    else ui.rightPanelWidth = preview
+    ui.sidebarWidth = preview
     drag = null
     if (close) {
-      if (side === 'left') {
-        ui.sidebarWidth = min
-        ui.sidebarOpen = false
-      } else {
-        ui.rightPanelWidth = min
-        ui.rightPanelOpen = false
-      }
+      ui.sidebarWidth = min
+      ui.sidebarOpen = false
       return
     }
-    springTo(side, preview, target, velocity)
-    if (side === 'left') settings.value.ui.sidebarWidth = target
-    else settings.value.ui.rightPanelWidth = target
+    springTo(preview, target, velocity)
+    settings.value.ui.sidebarWidth = target
     saveSettingsSoon()
   }
 
@@ -161,11 +145,6 @@
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
       e.preventDefault()
       if (!e.repeat) toggleSidebar()
-      return
-    }
-    if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
-      e.preventDefault()
-      if (!e.repeat) toggleRightPanel()
       return
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ',') {
@@ -216,35 +195,25 @@
     const width = window.innerWidth
     ui.narrow = width < NARROW
     if (ui.narrow) {
-      // The header buttons still open a panel on demand; a column would leave
-      // the chat with a few dozen pixels.
+      // The header button still opens the sidebar on demand; a column would
+      // leave the chat with a few dozen pixels.
       ui.sidebarOpen = false
-      ui.rightPanelOpen = false
       return
     }
     const rail = railWidth()
-    // The chat gives way last: close the right panel, then shrink the sidebar,
-    // instead of squeezing the conversation under its readable width.
-    if (ui.rightPanelOpen && width - rail - (ui.sidebarOpen ? ui.sidebarWidth : 0) - ui.rightPanelWidth - 16 < MIN_CHAT) {
-      ui.rightPanelOpen = false
-    }
+    // Shrink the sidebar instead of squeezing the chat under its readable width.
     if (ui.sidebarOpen && width - rail - ui.sidebarWidth - 16 < MIN_CHAT) {
       ui.sidebarWidth = Math.max(MIN_LEFT, width - rail - MIN_CHAT - 16)
     }
   }
 
-  function nudge(side: Side, e: KeyboardEvent) {
+  function nudge(e: KeyboardEvent) {
     const step = e.shiftKey ? 64 : 16
     const delta = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0
     if (!delta) return
     e.preventDefault()
-    if (side === 'left') {
-      ui.sidebarWidth = Math.min(MAX_LEFT, Math.max(MIN_LEFT, ui.sidebarWidth + delta))
-      settings.value.ui.sidebarWidth = ui.sidebarWidth
-    } else {
-      ui.rightPanelWidth = Math.min(MAX_RIGHT, Math.max(MIN_RIGHT, ui.rightPanelWidth - delta))
-      settings.value.ui.rightPanelWidth = ui.rightPanelWidth
-    }
+    ui.sidebarWidth = Math.min(MAX_LEFT, Math.max(MIN_LEFT, ui.sidebarWidth + delta))
+    settings.value.ui.sidebarWidth = ui.sidebarWidth
     saveSettingsSoon()
   }
 
@@ -268,8 +237,6 @@
       ui.accent = settings.value.appearance.accent
       ui.sidebarOpen = settings.value.ui.sidebarOpen
       ui.sidebarWidth = settings.value.ui.sidebarWidth
-      ui.rightPanelOpen = settings.value.ui.rightPanelOpen
-      ui.rightPanelWidth = settings.value.ui.rightPanelWidth
       // After the restore: the saved layout must pass the same width check as
       // a resize, or a panel saved open returns off-screen.
       onWindowResize()
@@ -320,8 +287,8 @@
           aria-valuemax={MAX_LEFT}
           aria-valuenow={Math.round(ui.sidebarWidth)}
           use:tip={`${Math.round(shownLeft)}px`}
-          onpointerdown={(e) => startResize('left', e)}
-          onkeydown={(e) => nudge('left', e)}
+          onpointerdown={startResize}
+          onkeydown={nudge}
         ></div>
       {/if}
 
@@ -329,39 +296,13 @@
         <ChatView />
       </div>
 
-      {#if ui.narrow && (ui.sidebarOpen || ui.rightPanelOpen)}
+      {#if ui.narrow && ui.sidebarOpen}
         <button
           type="button"
           class="scrim"
           aria-label="Close panels"
-          onclick={() => {
-            ui.sidebarOpen = false
-            ui.rightPanelOpen = false
-          }}
+          onclick={() => { ui.sidebarOpen = false }}
         ></button>
-      {/if}
-
-      {#if ui.rightPanelOpen}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <div
-          class="gutter"
-          class:open
-          class:active={drag?.side === 'right'}
-          role="separator"
-          tabindex="0"
-          aria-orientation="vertical"
-          aria-label="Resize RAG panel"
-          aria-valuemin={MIN_RIGHT}
-          aria-valuemax={MAX_RIGHT}
-          aria-valuenow={Math.round(ui.rightPanelWidth)}
-          use:tip={`${Math.round(shownRight)}px`}
-          onpointerdown={(e) => startResize('right', e)}
-          onkeydown={(e) => nudge('right', e)}
-        ></div>
-        <div class="right" class:drawer={ui.narrow} style="flex: 0 0 {shownRight}px">
-          <RightPanel />
-        </div>
       {/if}
     </main>
     <StatusBar />
@@ -423,28 +364,15 @@
     border-radius: var(--r-lg);
     overflow: hidden;
   }
-  /* The left panel and the chat column share one seam; the right panel has its
-     own gutter and keeps all four corners. */
   .body > .left + .gutter {
     flex-basis: var(--sp-2);
   }
-  .right {
-    display: flex;
-    flex-direction: column;
-    box-sizing: border-box;
-    flex: 0 0 auto;
-    min-width: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    overflow: hidden;
-  }
-  /* Under 720 px a panel is a drawer: it floats over the chat instead of
+  /* Under 720 px the sidebar is a drawer: it floats over the chat instead of
      squeezing it to a column of single letters. */
   .body.narrow .gutter {
     display: none;
   }
-  .left.drawer,
-  .right.drawer {
+  .left.drawer {
     position: absolute;
     z-index: 4;
     top: var(--sp-2);
@@ -455,9 +383,6 @@
   }
   .left.drawer {
     left: var(--sp-2);
-  }
-  .right.drawer {
-    right: var(--sp-2);
   }
   .scrim {
     position: absolute;

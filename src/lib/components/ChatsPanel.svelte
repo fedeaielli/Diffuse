@@ -19,9 +19,10 @@
 
   let editing = $state<number | null>(null)
   let draft = $state('')
+  let query = $state('')
   let projectsRow = $state<HTMLButtonElement>()
 
-  const items = $derived(globalChats())
+  const items = $derived(globalChats().filter((chat) => chat.title.toLowerCase().includes(query.trim().toLowerCase())))
   const busy = $derived(indexState.status === 'indexing')
 
   const DATE_GROUPS = ['Today', 'Yesterday', 'Earlier this week', 'Earlier'] as const
@@ -85,7 +86,10 @@
 </script>
 
 <div class="head">
-  <button type="button" class="new" onclick={() => void createChat(null)}>New chat</button>
+  <label class="search">
+    <Icon name="search" size={13} />
+    <input bind:value={query} aria-label="Search chats" placeholder="Search chats" spellcheck="false" />
+  </label>
 </div>
 
 <section class="projects">
@@ -251,23 +255,32 @@
   .head {
     padding: var(--sp-1);
   }
-  .new {
-    width: 100%;
-    padding: var(--sp-1) var(--sp-2);
-    border: 1px solid var(--accent);
-    border-radius: var(--r-sm);
-    background: var(--accent);
-    color: var(--on-accent);
+  .search {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: 0 var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-0);
+    color: var(--muted);
+  }
+  .search:focus-within {
+    outline: var(--focus-ring);
+    outline-offset: -2px;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    padding: var(--sp-1) 0;
+    border: 0;
+    background: transparent;
+    color: var(--text);
     font: inherit;
     font-size: var(--fs-sm);
-    font-weight: 500;
-    cursor: pointer;
   }
-  .new:hover {
-    border-color: color-mix(in srgb, var(--on-accent) 30%, var(--accent));
-  }
-  .new:active {
-    transform: scale(0.98);
+  .search input::placeholder {
+    color: var(--muted);
   }
   .projects {
     padding-bottom: var(--sp-1);

@@ -223,8 +223,6 @@ impl Indexing {
 pub struct Ui {
     pub sidebar_open: bool,
     pub sidebar_width: u32,
-    pub right_panel_open: bool,
-    pub right_panel_width: u32,
     pub projects_open: bool,
     pub expanded_projects: Vec<i64>,
 }
@@ -234,8 +232,6 @@ impl Default for Ui {
         Self {
             sidebar_open: true,
             sidebar_width: 260,
-            right_panel_open: true,
-            right_panel_width: 320,
             projects_open: true,
             expanded_projects: Vec::new(),
         }

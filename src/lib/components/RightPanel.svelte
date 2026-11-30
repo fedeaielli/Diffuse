@@ -10,7 +10,7 @@
   import { indexState } from '../stores/index.svelte'
   import { getActiveProject, startIndex, stopIndex } from '../stores/projects.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
-  import { openPreview, openSettings, toggleRightPanel } from '../stores/ui.svelte'
+  import { openPreview, openSettings } from '../stores/ui.svelte'
   import { budgetOf } from '../utils/config'
   import Select from './Select.svelte'
 
@@ -64,20 +64,7 @@
   }
 </script>
 
-<aside class="panel" aria-label="RAG settings">
-  <div class="head">
-    <button
-      type="button"
-      class="icon-btn"
-      aria-label="Hide RAG panel (Ctrl+Shift+B)"
-      title="Hide RAG panel (Ctrl+Shift+B)"
-      onclick={toggleRightPanel}
-    >
-      <Icon name="panel-right" size={14} />
-    </button>
-    <span>RAG</span>
-  </div>
-
+<div class="panel" aria-label="Model and RAG settings">
   <div class="scroll">
     <section>
       <h2>Sources</h2>
@@ -215,36 +202,18 @@
       Open settings
     </button>
   </div>
-</aside>
+</div>
 
 <style>
   .panel {
     display: flex;
     flex-direction: column;
-    height: 100%;
     min-height: 0;
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: var(--surface-1);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    box-sizing: border-box;
-    min-height: var(--h-tabbar);
-    padding: 0 var(--sp-25) 0 var(--sp-1);
-    border-bottom: 1px solid var(--border);
-    color: var(--muted);
-    font-size: var(--fs-xs);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
   .scroll {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: var(--sp-2);
   }
   section {
     padding: var(--sp-2) var(--sp-1) var(--sp-3);
@@ -393,21 +362,5 @@
   }
   .btn:hover {
     border-color: var(--accent);
-  }
-  .icon-btn {
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .icon-btn:hover {
-    background: var(--surface-2);
-    color: var(--text);
   }
 </style>

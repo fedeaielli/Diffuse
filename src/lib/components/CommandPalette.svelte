@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte'
   import { addProject, getActiveProject, startIndex } from '../stores/projects.svelte'
   import { newChatForScope } from '../stores/chats.svelte'
-  import { openSettings, selectView, toggleRightPanel, ui } from '../stores/ui.svelte'
+  import { openSettings, selectView, ui } from '../stores/ui.svelte'
   import { focusTrap } from '../utils/focus'
 
   interface Command {
@@ -36,7 +36,6 @@
         ui.revealProjects = true
       },
     },
-    { label: 'Toggle RAG panel', hint: 'Ctrl+Shift+B', run: toggleRightPanel },
     { label: 'Settings: Appearance', hint: '', run: () => openSettings('appearance') },
     { label: 'Settings: Models', hint: '', run: () => openSettings('models') },
     { label: 'Settings: Indexing', hint: '', run: () => openSettings('indexing') },

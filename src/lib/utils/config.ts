@@ -29,8 +29,6 @@ export interface AppConfig {
   ui: {
     sidebarOpen: boolean
     sidebarWidth: number
-    rightPanelOpen: boolean
-    rightPanelWidth: number
     projectsOpen: boolean
     expandedProjects: number[]
   }
@@ -69,8 +67,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   ui: {
     sidebarOpen: true,
     sidebarWidth: 260,
-    rightPanelOpen: true,
-    rightPanelWidth: 320,
     projectsOpen: true,
     expandedProjects: [],
   },

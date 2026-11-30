@@ -12,10 +12,9 @@ export type SettingsTab =
 
 export const ui = $state({
   activeView: 'chats' as View,
+  modelsOpen: false,
   sidebarOpen: true,
   sidebarWidth: 260,
-  rightPanelOpen: true,
-  rightPanelWidth: 320,
   // Set from the window width; below 720 the panels are drawers over the chat.
   narrow: false,
   settingsOpen: false,
@@ -41,10 +40,6 @@ export function selectView(view: View) {
 
 export function toggleSidebar() {
   ui.sidebarOpen = !ui.sidebarOpen
-}
-
-export function toggleRightPanel() {
-  ui.rightPanelOpen = !ui.rightPanelOpen
 }
 
 export function openPreview(citation: Citation) {
