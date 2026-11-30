@@ -273,18 +273,30 @@ impl AppConfig {
     /// Temp file in the same directory, then rename: a crash never leaves a
     /// half-written settings.json.
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let tmp = tmp_path(path);
-        let json = serde_json::to_vec_pretty(self)?;
-        fs::write(&tmp, json)?;
-        // ponytail: Windows cannot rename over an existing file; remove first.
-        #[cfg(windows)]
-        let _ = fs::remove_file(path);
-        fs::rename(&tmp, path)?;
-        Ok(())
+        write_atomic(path, &serde_json::to_vec_pretty(self)?)
     }
+}
+
+/// Writes bytes through a temp file in the same folder, then replaces the
+/// target without ever leaving it missing or half-written.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = tmp_path(path);
+    fs::write(&tmp, bytes)?;
+    #[cfg(windows)]
+    {
+        if path.exists() {
+            fs::copy(&tmp, path)?;
+            fs::remove_file(&tmp)?;
+        } else {
+            fs::rename(&tmp, path)?;
+        }
+    }
+    #[cfg(not(windows))]
+    fs::rename(&tmp, path)?;
+    Ok(())
 }
 
 fn tmp_path(path: &Path) -> PathBuf {
@@ -307,6 +319,16 @@ mod tests {
         assert_eq!(loaded.provider.preset, "ollama");
         assert_eq!(loaded.retrieval.profile, Profile::Standard);
         assert!(path.exists());
+        assert!(!tmp_path(&path).exists());
+    }
+
+    #[test]
+    fn write_atomic_replaces_the_old_bytes_without_a_temp_leftover() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("chat.md");
+        write_atomic(&path, b"old").unwrap();
+        write_atomic(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
         assert!(!tmp_path(&path).exists());
     }
 

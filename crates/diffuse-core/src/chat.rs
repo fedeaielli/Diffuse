@@ -752,30 +752,12 @@ pub fn persist_turn(
     Ok(summary)
 }
 
-/// One chat turn: retrieve, fit the budget, stream, validate citations and
-/// persist the answer. The caller persists the user message beforehand.
-pub fn ask(
-    db: &mut Db,
-    embedder: Option<&dyn Embedder>,
-    chat_id: i64,
-    question: &str,
-    retrieval: &Retrieval,
-    cfg: &ChatConfig,
-    cancel: &AtomicBool,
-    emit: &mut dyn FnMut(AskEvent),
-) -> Result<AskSummary> {
-    let turn = prepare_turn(db, embedder, chat_id, question, retrieval, false)?;
-    let answer = stream_turn(&turn, cfg, question, cancel, emit)?;
-    persist_turn(db, &turn, answer, &cfg.model, emit, false)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::chunk::ChunkOptions;
     use crate::embed::FakeEmbedder;
     use crate::index::{index_project, IndexOptions};
-    use crate::settings::Profile;
     use std::io::Write;
     use std::net::TcpListener;
     use std::thread;
@@ -848,89 +830,6 @@ mod tests {
         .unwrap();
         let chat = db.create_chat(Some(project.id), "Deploy").unwrap();
         (db, chat)
-    }
-
-    #[test]
-    fn one_turn_streams_and_persists() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut db, chat) = seeded(dir.path());
-        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"It waits for the health check [1].\"},\"finish_reason\":\"stop\"}]}\n\n\
-                   data: [DONE]\n\n";
-        let base = mock(vec![http(sse, "text/event-stream")]);
-        let mut events = Vec::new();
-        let summary = ask(
-            &mut db,
-            Some(&FakeEmbedder::new()),
-            chat.id,
-            "What does the deploy script wait for?",
-            &Retrieval {
-                profile: Profile::Standard,
-                ..Default::default()
-            },
-            &config(base),
-            &AtomicBool::new(false),
-            &mut |event| events.push(event),
-        )
-        .unwrap();
-        assert_eq!(summary.message.content, "It waits for the health check [1].");
-        assert_eq!(summary.citations.len(), 1);
-        assert!(!summary.degraded);
-        assert!(matches!(events.last(), Some(AskEvent::Done { .. })));
-        assert_eq!(db.messages(chat.id).unwrap().len(), 1);
-        assert!(db.messages(chat.id).unwrap()[0].duration_ms.is_some());
-    }
-
-    #[test]
-    fn an_italian_paraphrase_reaches_the_provider() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut db, chat) = seeded(dir.path());
-        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Il deploy attende il controllo di salute [1].\"},\"finish_reason\":\"stop\"}]}\n\n\
-                   data: [DONE]\n\n";
-        let base = mock(vec![http(sse, "text/event-stream")]);
-        let summary = ask(
-            &mut db,
-            Some(&FakeEmbedder::new()),
-            chat.id,
-            // No content term is shared with deploy.md: only the vector list
-            // can carry this question to the provider.
-            "Come verifico il programma?",
-            &Retrieval::default(),
-            &config(base),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        )
-        .unwrap();
-        assert_eq!(
-            summary.message.content,
-            "Il deploy attende il controllo di salute [1]."
-        );
-        assert!(!summary.sources.is_empty());
-    }
-
-    #[test]
-    fn fts_abstains_without_calling_the_provider() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut db, chat) = seeded(dir.path());
-        // Port 1 is never listening: a call here would fail loudly.
-        let summary = ask(
-            &mut db,
-            Some(&FakeEmbedder::new()),
-            chat.id,
-            "chocolate cake recipe",
-            &Retrieval {
-                mode: RetrievalMode::Fts,
-                ..Retrieval::default()
-            },
-            &config("http://127.0.0.1:1/v1".into()),
-            &AtomicBool::new(false),
-            &mut |_| {},
-        )
-        .unwrap();
-        assert_eq!(
-            summary.message.content,
-            "No indexed source matched this question."
-        );
-        assert!(summary.sources.is_empty());
     }
 
     #[test]
