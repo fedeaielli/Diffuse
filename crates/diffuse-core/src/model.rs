@@ -186,6 +186,7 @@ pub struct StoredMessage {
     pub citations_json: Option<String>,
     pub error: Option<String>,
     pub duration_ms: Option<i64>,
+    pub attachments_json: Option<String>,
 }
 
 /// Everything a finished turn persists; `None` fields stay NULL.
@@ -200,4 +201,5 @@ pub struct NewMessage {
     pub tokens_out: Option<i64>,
     pub citations_json: Option<String>,
     pub error: Option<String>,
+    pub attachments_json: Option<String>,
 }

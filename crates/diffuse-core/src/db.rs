@@ -206,6 +206,14 @@ impl Db {
                  COMMIT;",
             )?;
         }
+        if version < 3 {
+            self.conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE messages ADD COLUMN attachments_json TEXT;
+                 PRAGMA user_version = 3;
+                 COMMIT;",
+            )?;
+        }
         Ok(())
     }
 
@@ -570,7 +578,7 @@ impl Db {
     pub fn messages(&self, chat_id: i64) -> Result<Vec<StoredMessage>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, chat_id, role, content, reasoning, created_at, model,
-                    tokens_in, tokens_out, citations_json, error, duration_ms
+                    tokens_in, tokens_out, citations_json, error, duration_ms, attachments_json
              FROM messages WHERE chat_id = ?1 ORDER BY id ASC",
         )?;
         let rows = stmt.query_map(params![chat_id], |row| {
@@ -587,6 +595,7 @@ impl Db {
                 citations_json: row.get(9)?,
                 error: row.get(10)?,
                 duration_ms: row.get(11)?,
+                attachments_json: row.get(12)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -597,8 +606,8 @@ impl Db {
         self.conn.execute(
             "INSERT INTO messages
              (chat_id, role, content, reasoning, created_at, model,
-              tokens_in, tokens_out, citations_json, error, duration_ms)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              tokens_in, tokens_out, citations_json, error, duration_ms, attachments_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 chat_id,
                 message.role,
@@ -611,6 +620,7 @@ impl Db {
                 message.citations_json,
                 message.error,
                 message.duration_ms,
+                message.attachments_json,
             ],
         )?;
         Ok(StoredMessage {
@@ -626,6 +636,7 @@ impl Db {
             citations_json: message.citations_json,
             error: message.error,
             duration_ms: message.duration_ms,
+            attachments_json: message.attachments_json,
         })
     }
 
@@ -978,6 +989,6 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
     }
 }

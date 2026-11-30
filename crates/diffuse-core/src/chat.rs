@@ -736,6 +736,7 @@ pub fn persist_turn(
             tokens_out: answer.tokens_out,
             citations_json: answer.citations_json,
             error: answer.error,
+            attachments_json: None,
         },
     )?;
     db.touch_chat(turn.chat_id)?;

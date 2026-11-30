@@ -353,13 +353,30 @@ fn auto_title(question: &str) -> String {
     line.chars().take(60).collect()
 }
 
+/// Read the picked files again at send time, so a changed file is included.
+fn attached_text(paths: &[String]) -> Result<String> {
+    let mut out = String::new();
+    for path in paths {
+        let file = checked_file(std::path::Path::new(path)).map_err(|e| e.to_string())?;
+        let preview = read_text(&file, FileKind::from_path(&file.to_string_lossy()))?;
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        out.push_str(&format!("\n\nFrom {name}:\n{}", preview.text));
+    }
+    Ok(out)
+}
+
 fn run_turn(
     state: &AppState,
     chat_id: i64,
     question: &str,
+    attachments: &[String],
     insert_user: bool,
     channel: &Channel<AskEvent>,
 ) -> Result<()> {
+    let stored_question = question;
+    let extra = attached_text(attachments)?;
+    let question = format!("{question}{extra}");
+    let question = question.as_str();
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut cancels = lock(&state.cancels)?;
@@ -389,14 +406,15 @@ fn run_turn(
             if insert_user {
                 let title = chat.title.trim();
                 if title.is_empty() || title == "New chat" {
-                    db.rename_chat(chat_id, &auto_title(question))
+                    db.rename_chat(chat_id, &auto_title(stored_question))
                         .map_err(|e| e.to_string())?;
                 }
                 db.add_message(
                     chat_id,
                     NewMessage {
                         role: "user".into(),
-                        content: question.into(),
+                        content: stored_question.into(),
+                        attachments_json: (!attachments.is_empty()).then(|| json!(attachments).to_string()),
                         ..Default::default()
                     },
                 )
@@ -439,6 +457,7 @@ pub async fn chat_send(
     state: State<'_, Arc<AppState>>,
     chat_id: i64,
     question: String,
+    attachments: Vec<String>,
     on_event: Channel<AskEvent>,
 ) -> Result<()> {
     let state = state.inner().clone();
@@ -447,7 +466,7 @@ pub async fn chat_send(
         if question.is_empty() {
             return Err("The question is empty".to_string());
         }
-        run_turn(&state, chat_id, question, true, &on_event)
+        run_turn(&state, chat_id, question, &attachments, true, &on_event)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -461,18 +480,22 @@ pub async fn chat_regenerate(
 ) -> Result<()> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let question = {
+        let (question, attachments) = {
             let db = lock(&state.db)?;
             let messages = db.messages(chat_id).map_err(|e| e.to_string())?;
-            let question = messages
+            let last = messages
                 .iter()
                 .rev()
                 .find(|message| message.role == "user")
-                .map(|message| message.content.clone())
                 .ok_or_else(|| "no question to regenerate".to_string())?;
-            question
+            let attachments = last
+                .attachments_json
+                .as_deref()
+                .and_then(|raw| serde_json::from_str::<Vec<String>>(raw).ok())
+                .unwrap_or_default();
+            (last.content.clone(), attachments)
         };
-        run_turn(&state, chat_id, &question, false, &on_event)
+        run_turn(&state, chat_id, &question, &attachments, false, &on_event)
     })
     .await
     .map_err(|e| e.to_string())?

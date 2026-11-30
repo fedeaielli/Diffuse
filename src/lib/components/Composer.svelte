@@ -26,6 +26,7 @@
   let models = $state<string[]>([])
   let modelQuery = $state('')
   let draftModel = $state('')
+  let attachments = $state<{ path: string; name: string }[]>([])
 
   const streamingId = $derived(chats.streamingIds[0] ?? null)
   const stopping = $derived(streamingId !== null && isStopping(streamingId))
@@ -37,9 +38,10 @@
   )
 
   function submit() {
-    if (streaming || !text.trim()) return
-    void sendQuestion(text)
+    if (streaming || (!text.trim() && !attachments.length)) return
+    void sendQuestion(text, attachments.map((file) => file.path))
     text = ''
+    attachments = []
     void tick().then(resize)
   }
 
@@ -92,8 +94,8 @@
     if (pickerOpen && !picker?.contains(event.target as Node)) pickerOpen = false
   }
 
-  // shortcut: the picked file is pasted as text, never indexed or cited.
-  // Upgrade with a temporary attachment store when it should become a source.
+  // shortcut: the backend re-reads the file at send time; the chip only keeps
+  // the path. Upgrade with a temporary store if attachments must become sources.
   async function attachFile() {
     const path = await open({
       multiple: false,
@@ -102,16 +104,10 @@
     })
     if (typeof path !== 'string') return
     try {
-      const file = await invoke<{ name: string; text: string; truncated: boolean }>('file_attach', { path })
-      const at = box?.selectionStart ?? text.length
-      const block = `From ${file.name}:\n\`\`\`\n${file.text}${file.truncated ? '\n… truncated at 256 KB' : ''}\n\`\`\`\n\n`
-      text = text.slice(0, at) + block + text.slice(at)
-      const end = at + block.length
-      void tick().then(() => {
-        resize()
-        box?.focus()
-        box?.setSelectionRange(end, end)
-      })
+      const file = await invoke<{ path: string; truncated: boolean }>('file_attach', { path })
+      const name = file.path.split('/').at(-1) ?? file.path
+      attachments = [...attachments, { path: file.path, name }]
+      void tick().then(() => box?.focus())
     } catch (error) {
       pushToast(String(error), 'error', 'app', { title: 'Cannot attach the file' })
     }
@@ -122,6 +118,20 @@
 
 <footer class="composer">
   <div class="field">
+    {#if attachments.length}
+      <div class="attachments">
+        {#each attachments as file, index (file.path)}
+          <span class="chip" title={file.path}>
+            <Icon name="file-text" size={12} />
+            <span class="name">{file.name}</span>
+            <button type="button" aria-label="Remove {file.name}"
+              onclick={() => { attachments = attachments.filter((_, i) => i !== index) }}>
+              <Icon name="x" size={11} />
+            </button>
+          </span>
+        {/each}
+      </div>
+    {/if}
     <textarea
       bind:this={box}
       bind:value={text}
@@ -224,6 +234,39 @@
   .field:focus-within {
     outline: var(--focus-ring);
     outline-offset: -2px;
+  }
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-2) 0;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    max-width: 100%;
+    padding: var(--sp-05) var(--sp-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .chip .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chip button {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
   }
   /* The wrapper is the composite control: one ring, not one per inner field. */
   .field textarea:focus-visible {

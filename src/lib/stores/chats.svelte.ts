@@ -45,6 +45,7 @@ export interface ChatMessage {
   durationMs: number | null
   citationsJson: string | null
   error: string | null
+  attachmentsJson: string | null
 }
 
 interface Summary {
@@ -264,7 +265,12 @@ export async function setChatModel(model: string | null) {
   }
 }
 
-async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', question?: string) {
+async function run(
+  chatId: number,
+  command: 'chat_send' | 'chat_regenerate',
+  question?: string,
+  attachments: string[] = [],
+) {
   if (isStreaming(chatId)) return
   chats.streamingIds.push(chatId)
   chats.error = ''
@@ -286,6 +292,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
       durationMs: null,
       citationsJson: null,
       error: null,
+      attachmentsJson: attachments.length ? JSON.stringify(attachments) : null,
     })
   } else {
     // Regenerate: drop the visible answer, the backend drops the stored one.
@@ -306,6 +313,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
     durationMs: null,
     citationsJson: null,
     error: null,
+    attachmentsJson: null,
   })
   const partial = chats.messages.at(-1)!
   chats.partials[chatId] = partial
@@ -339,7 +347,9 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
 
   try {
     const args =
-      command === 'chat_send' ? { chatId, question, onEvent: channel } : { chatId, onEvent: channel }
+      command === 'chat_send'
+        ? { chatId, question, attachments, onEvent: channel }
+        : { chatId, onEvent: channel }
     await invoke(command, args)
     if (isStreaming(chatId)) await finish(chatId)
   } catch (error) {
@@ -374,14 +384,14 @@ export async function askAboutFile(projectId: number, relPath: string) {
   )
 }
 
-export async function sendQuestion(question: string) {
+export async function sendQuestion(question: string, attachments: string[] = []) {
   const text = question.trim()
-  if (!text) return
+  if (!text && attachments.length === 0) return
   let chat = getActiveChat()
   if (chat && isStreaming(chat.id)) return
   if (!chat) chat = await createChat(null)
   if (!chat) return
-  await run(chat.id, 'chat_send', text)
+  await run(chat.id, 'chat_send', text, attachments)
 }
 
 export async function regenerate() {
