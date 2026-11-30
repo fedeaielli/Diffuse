@@ -426,7 +426,9 @@ fn run_turn(
     lock(&state.cancels)?.remove(&chat_id);
     if let Err(message) = &result {
         let _ = channel.send(AskEvent::Error {
-            message: message.clone(),
+            // Provider errors may echo the key or a bearer token; never send
+            // the raw text to the webview.
+            message: redact_log(message),
         });
     }
     result
@@ -886,6 +888,12 @@ mod tests {
             "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
+    }
+
+    #[test]
+    fn stream_errors_are_redacted_before_the_webview() {
+        let error = "provider failed with sk-live-123 at /v1/chat".to_string();
+        assert_eq!(redact_log(&error), "provider failed with [redacted] at /v1/chat");
     }
 
     #[test]
