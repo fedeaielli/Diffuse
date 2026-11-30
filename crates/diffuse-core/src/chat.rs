@@ -554,6 +554,7 @@ pub fn prepare_turn(
     chat_id: i64,
     question: &str,
     retrieval: &Retrieval,
+    drop_last_assistant: bool,
 ) -> Result<PreparedTurn> {
     let chat = db
         .chat(chat_id)?
@@ -586,6 +587,11 @@ pub fn prepare_turn(
     // The caller already persisted the current question; the prompt adds it
     // again under "Question:", so it must not be duplicated as history.
     if history.last().is_some_and(|message| message.role == "user" && message.content == question) {
+        history.pop();
+    }
+    // Regeneration replaces the answer in the DB only after a new one lands;
+    // keep the old text out of the prompt in the meantime.
+    if drop_last_assistant && history.last().is_some_and(|message| message.role == "assistant") {
         history.pop();
     }
     let hits = retrieve::search(
@@ -713,7 +719,11 @@ pub fn persist_turn(
     answer: TurnAnswer,
     model: &str,
     emit: &mut dyn FnMut(AskEvent),
+    replace_last: bool,
 ) -> Result<AskSummary> {
+    if replace_last {
+        db.delete_last_assistant(turn.chat_id)?;
+    }
     let message = db.add_message(
         turn.chat_id,
         NewMessage {
@@ -753,9 +763,9 @@ pub fn ask(
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(AskEvent),
 ) -> Result<AskSummary> {
-    let turn = prepare_turn(db, embedder, chat_id, question, retrieval)?;
+    let turn = prepare_turn(db, embedder, chat_id, question, retrieval, false)?;
     let answer = stream_turn(&turn, cfg, question, cancel, emit)?;
-    persist_turn(db, &turn, answer, &cfg.model, emit)
+    persist_turn(db, &turn, answer, &cfg.model, emit, false)
 }
 
 #[cfg(test)]
@@ -961,6 +971,61 @@ mod tests {
         assert_eq!(answer.content, "Half an answer");
         assert_eq!(answer.reasoning.as_deref(), Some("thinking"));
         assert!(answer.error.unwrap().contains("connection reset"));
+    }
+
+    #[test]
+    fn regenerate_keeps_the_old_answer_until_a_new_one_is_persisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, chat) = seeded(dir.path());
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "user".into(),
+                content: "q".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "assistant".into(),
+                content: "old answer".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let embedder = FakeEmbedder::new();
+        let turn = prepare_turn(
+            &db,
+            Some(&embedder),
+            chat.id,
+            "q",
+            &Retrieval::default(),
+            true,
+        )
+        .unwrap();
+        assert!(turn.history.iter().all(|m| m.content != "old answer"));
+        // A failed stream never calls persist_turn: the stored answer survives.
+        assert_eq!(db.messages(chat.id).unwrap().last().unwrap().content, "old answer");
+
+        let answer = TurnAnswer {
+            content: "new answer".into(),
+            reasoning: None,
+            citations: Vec::new(),
+            citations_json: None,
+            error: None,
+            stopped: false,
+            truncated: false,
+            tokens_in: None,
+            tokens_out: None,
+            duration_ms: None,
+        };
+        persist_turn(&mut db, &turn, answer, "m", &mut |_| {}, true).unwrap();
+        let messages = db.messages(chat.id).unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages.last().unwrap().content, "new answer");
     }
 
     #[test]

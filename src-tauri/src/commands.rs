@@ -362,10 +362,6 @@ fn run_turn(
                     },
                 )
                 .map_err(|e| e.to_string())?;
-            } else {
-                // Regenerate replaces the previous answer only after the
-                // provider config and the cancel slot were validated.
-                db.delete_last_assistant(chat_id).map_err(|e| e.to_string())?;
             }
         }
         let embedder = state.embedder();
@@ -375,7 +371,7 @@ fn run_turn(
         // answer while the answer streams.
         let turn = {
             let db = lock(&state.db)?;
-            chat::prepare_turn(&db, embedder, chat_id, question, &retrieval)
+            chat::prepare_turn(&db, embedder, chat_id, question, &retrieval, !insert_user)
                 .map_err(|e| e.to_string())?
         };
         let mut emit = |event: AskEvent| {
@@ -384,7 +380,7 @@ fn run_turn(
         let answer = chat::stream_turn(&turn, &config, question, &cancel, &mut emit)
             .map_err(|e| e.to_string())?;
         let mut db = lock(&state.db)?;
-        chat::persist_turn(&mut db, &turn, answer, &config.model, &mut emit)
+        chat::persist_turn(&mut db, &turn, answer, &config.model, &mut emit, !insert_user)
             .map_err(|e| e.to_string())?;
         Ok(())
     })();

@@ -275,6 +275,8 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
       partial.error = event.message
       chats.error = event.message
       chats.streaming = false
+      // The backend keeps the previous answer on a failed regenerate.
+      void finish(chatId)
     } else if (event.type === 'done') {
       const summary = event.summary
       chats.sources = summary.sources
@@ -295,6 +297,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
     chats.streaming = false
     partial.error = String(error)
     chats.error = String(error)
+    await finish(chatId)
   }
 }
 
