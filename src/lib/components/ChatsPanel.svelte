@@ -22,6 +22,7 @@
   let query = $state('')
   let projectsRow = $state<HTMLButtonElement>()
 
+  // shortcut: titles only; message bodies need a dedicated backend FTS command.
   const items = $derived(globalChats().filter((chat) => chat.title.toLowerCase().includes(query.trim().toLowerCase())))
   const busy = $derived(indexState.status === 'indexing')
 

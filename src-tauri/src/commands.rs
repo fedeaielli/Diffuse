@@ -17,6 +17,7 @@ use diffuse_core::settings::AppConfig;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
+use serde_json::{json, Map, Value};
 
 use crate::state::AppState;
 use crate::watcher;
@@ -291,17 +292,53 @@ pub fn message_delete(state: State<'_, Arc<AppState>>, message_id: i64) -> Resul
         .map_err(|e| e.to_string())
 }
 
+/// Chat overrides share one JSON blob: writing one must not erase the other.
+fn chat_settings(state: &AppState, chat_id: i64) -> Result<Map<String, Value>> {
+    let chat = lock(&state.db)?
+        .chat(chat_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "chat not found".to_string())?;
+    Ok(match chat.settings_json.as_deref().and_then(|raw| serde_json::from_str(raw).ok()) {
+        Some(Value::Object(map)) => map,
+        _ => Map::new(),
+    })
+}
+
+fn put(settings: &mut Map<String, Value>, key: &str, value: Option<Value>) {
+    match value {
+        Some(value) => { settings.insert(key.to_string(), value); }
+        None => { settings.remove(key); }
+    }
+}
+
+fn save_chat_settings(state: &AppState, chat_id: i64, settings: Map<String, Value>) -> Result<()> {
+    let raw = Value::Object(settings).to_string();
+    lock(&state.db)?
+        .set_chat_settings(chat_id, Some(&raw))
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn chat_set_top_k(
     state: State<'_, Arc<AppState>>,
     chat_id: i64,
     top_k: Option<u32>,
 ) -> Result<()> {
-    let settings = top_k
-        .map(|top_k| serde_json::json!({ "topK": top_k.clamp(1, 12) }).to_string());
-    lock(&state.db)?
-        .set_chat_settings(chat_id, settings.as_deref())
-        .map_err(|e| e.to_string())
+    let mut settings = chat_settings(&state, chat_id)?;
+    put(&mut settings, "topK", top_k.map(|top_k| json!(top_k.clamp(1, 12))));
+    save_chat_settings(&state, chat_id, settings)
+}
+
+#[tauri::command]
+pub fn chat_set_model(
+    state: State<'_, Arc<AppState>>,
+    chat_id: i64,
+    model: Option<String>,
+) -> Result<()> {
+    let mut settings = chat_settings(&state, chat_id)?;
+    let model = model.map(|model| model.trim().to_string()).filter(|model| !model.is_empty());
+    put(&mut settings, "model", model.map(|model| json!(model)));
+    save_chat_settings(&state, chat_id, settings)
 }
 
 #[tauri::command]
@@ -332,7 +369,7 @@ fn run_turn(
         cancels.insert(chat_id, cancel.clone());
     }
     let result = (|| -> Result<()> {
-        let config = provider_settings(state, true)?;
+        let mut config = provider_settings(state, false)?;
         let retrieval = lock(&state.config)?.retrieval.clone();
         {
             let mut db = lock(&state.db)?;
@@ -340,6 +377,15 @@ fn run_turn(
                 .chat(chat_id)
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| "chat not found".to_string())?;
+            if let Some(model) = chat.settings_json.as_deref()
+                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                .and_then(|value| value.get("model").and_then(Value::as_str).map(str::to_string))
+            {
+                config.model = model;
+            }
+            if config.model.trim().is_empty() {
+                return Err("Set a model in Settings → Models first".into());
+            }
             if insert_user {
                 let title = chat.title.trim();
                 if title.is_empty() || title == "New chat" {
@@ -840,5 +886,16 @@ mod tests {
             "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
+    }
+
+    #[test]
+    fn chat_overrides_do_not_erase_each_other() {
+        let mut settings = Map::new();
+        put(&mut settings, "topK", Some(json!(4)));
+        put(&mut settings, "model", Some(json!("m1")));
+        assert_eq!(settings["topK"], json!(4));
+        put(&mut settings, "model", None);
+        assert_eq!(settings["topK"], json!(4));
+        assert!(settings.get("model").is_none());
     }
 }

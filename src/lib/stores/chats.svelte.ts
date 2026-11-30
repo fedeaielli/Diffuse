@@ -207,25 +207,56 @@ export async function deleteMessage(id: number) {
   }
 }
 
+/// topK and model live in the same chat blob; patch one without losing the other.
+function patchSettings(chat: Chat, key: string, value: unknown) {
+  let parsed: Record<string, unknown> = {}
+  try {
+    if (chat.settingsJson) parsed = JSON.parse(chat.settingsJson) as Record<string, unknown>
+  } catch { /* a broken blob starts clean, like the backend */ }
+  if (value === null || value === undefined) delete parsed[key]
+  else parsed[key] = value
+  chat.settingsJson = Object.keys(parsed).length ? JSON.stringify(parsed) : null
+}
+
 export async function setChatTopK(topK: number | null) {
   const chat = getActiveChat()
   if (!chat) return
   try {
     await invoke('chat_set_top_k', { chatId: chat.id, topK })
-    chat.settingsJson = topK === null ? null : JSON.stringify({ topK })
+    patchSettings(chat, 'topK', topK)
   } catch (error) {
     pushToast(`Could not update the chat: ${String(error)}`, 'error', 'app')
   }
 }
 
 export function chatTopK(chat: Chat | null): number | null {
-  if (!chat?.settingsJson) return null
+  const topK = chatSettings(chat).topK
+  // The backend stores 0 for "no override"; only a real count is a choice.
+  return typeof topK === 'number' && topK > 0 ? topK : null
+}
+
+function chatSettings(chat: Chat | null): Record<string, unknown> {
+  if (!chat?.settingsJson) return {}
   try {
-    const parsed = JSON.parse(chat.settingsJson) as { topK?: number }
-    // The backend stores 0 for "no override"; only a real count is a choice.
-    return typeof parsed.topK === 'number' && parsed.topK > 0 ? parsed.topK : null
+    return JSON.parse(chat.settingsJson) as Record<string, unknown>
   } catch {
-    return null
+    return {}
+  }
+}
+
+export function chatModel(chat: Chat | null): string | null {
+  const model = chatSettings(chat).model
+  return typeof model === 'string' && model.trim() ? model : null
+}
+
+export async function setChatModel(model: string | null) {
+  const chat = getActiveChat()
+  if (!chat) return
+  try {
+    await invoke('chat_set_model', { chatId: chat.id, model })
+    patchSettings(chat, 'model', model)
+  } catch (error) {
+    pushToast(`Could not change the model: ${String(error)}`, 'error', 'app')
   }
 }
 

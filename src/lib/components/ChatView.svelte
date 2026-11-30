@@ -9,7 +9,6 @@
     isStreaming,
     newChatForScope,
     regenerate,
-    sendQuestion,
   } from '../stores/chats.svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import { getActiveProject, loadFiles, projectById, projects } from '../stores/projects.svelte'
@@ -113,18 +112,6 @@
             ? 'Type a question to start a global chat. Answers cite the file and line or PDF page they come from.'
             : 'Every answer cites the source it came from.'}
         </p>
-        <div class="suggestions">
-          <p class="group"><Icon name="sparkles" size={12} /> Suggested</p>
-          {#each suggestions as suggestion (suggestion)}
-            <button
-              type="button"
-              class="suggestion"
-              onclick={() => void sendQuestion(suggestion)}
-            >
-              {suggestion}
-            </button>
-          {/each}
-        </div>
       </div>
     {:else}
       {#each chats.messages as message (message.id)}
@@ -141,7 +128,7 @@
     <p class="banner" role="alert">{chats.error}</p>
   {/if}
 
-  <Composer />
+  <Composer {suggestions} />
 </section>
 
 <SourcePreview />
@@ -224,38 +211,6 @@
     min-height: 0;
     overflow-y: auto;
     padding: var(--sp-4) var(--sp-4) 0;
-  }
-  .suggestions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--sp-1);
-    margin-top: var(--sp-2);
-  }
-  .group {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-1);
-    margin: 0;
-    color: var(--muted);
-    font-size: var(--fs-xs);
-  }
-  .suggestion {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    padding: var(--sp-1) var(--sp-2);
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-md);
-    text-align: left;
-    cursor: pointer;
-  }
-  .suggestion:hover {
-    background: var(--surface-2);
   }
   .jump {
     align-self: center;

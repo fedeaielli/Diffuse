@@ -1,14 +1,35 @@
 <script lang="ts">
   // Derived from GitPad (GPL-3.0), commit 327f105.
+  import { tick } from 'svelte'
+  import { invoke } from '@tauri-apps/api/core'
   import Icon from './Icon.svelte'
-  import { chats, getActiveChat, isStreaming, regenerate, sendQuestion, stopStreaming } from '../stores/chats.svelte'
-  import { settings } from '../stores/settings.svelte'
+  import {
+    chats,
+    chatModel,
+    getActiveChat,
+    isStreaming,
+    newChatForScope,
+    regenerate,
+    sendQuestion,
+    setChatModel,
+    stopStreaming,
+  } from '../stores/chats.svelte'
+  import { saveSettingsSoon, settings } from '../stores/settings.svelte'
+
+  let { suggestions = [] }: { suggestions?: string[] } = $props()
 
   let text = $state('')
   let box: HTMLTextAreaElement | null = $state(null)
+  let picker: HTMLDivElement | null = $state(null)
+  let modelInput: HTMLInputElement | null = $state(null)
+  let pickerOpen = $state(false)
+  let showTips = $state(true)
+  let models = $state<string[]>([])
+  let draftModel = $state('')
 
   const streaming = $derived(chats.activeId !== null && isStreaming(chats.activeId))
   const chat = $derived(getActiveChat())
+  const currentModel = $derived(chatModel(chat) ?? (settings.value.provider.model || 'No model'))
 
   function submit() {
     if (streaming || !text.trim()) return
@@ -22,34 +43,115 @@
       submit()
     }
   }
+
+  // shortcut: the list is whatever the provider returns on open; endpoints
+  // without /v1/models still work through the free-text field.
+  async function togglePicker() {
+    pickerOpen = !pickerOpen
+    if (!pickerOpen) return
+    draftModel = ''
+    try {
+      const result = await invoke<{ models: string[] }>('provider_models')
+      models = result.models
+    } catch {
+      models = []
+    }
+    void tick().then(() => modelInput?.focus())
+  }
+
+  function chooseModel(model: string | null) {
+    pickerOpen = false
+    if (!chat) {
+      if (!model) return
+      settings.value.provider.model = model
+      saveSettingsSoon()
+    } else {
+      void setChatModel(model)
+    }
+  }
+
+  function onWindowDown(event: PointerEvent) {
+    if (pickerOpen && !picker?.contains(event.target as Node)) pickerOpen = false
+  }
 </script>
 
+<svelte:window onpointerdown={onWindowDown} />
+
 <footer class="composer">
-  <textarea
-    bind:this={box}
-    bind:value={text}
-    rows="2"
-    aria-label="Message"
-    placeholder="How can I help you today?"
-    onkeydown={onKeydown}
-  ></textarea>
-  <div class="actions">
-    <button type="button" class="icon-btn" aria-label="Regenerate answer" title="Regenerate"
-      onclick={() => void regenerate()} disabled={!chat || !chats.messages.length || streaming}>
-      <Icon name="rotate-ccw" size={15} />
-    </button>
-    <span class="spacer"></span>
-    <span class="model">{settings.value.provider.model || 'No model'}</span>
-    {#if streaming}
-      <button type="button" class="send stop" aria-label="Stop" title="Stop" onclick={() => void stopStreaming()}>
-        <Icon name="circle-x" size={18} />
+  <div class="field">
+    <textarea
+      bind:this={box}
+      bind:value={text}
+      rows="2"
+      aria-label="Message"
+      placeholder="How can I help you today?"
+      onkeydown={onKeydown}
+    ></textarea>
+    <div class="actions">
+      <button type="button" class="icon-btn" aria-label="New chat" title="New chat"
+        onclick={() => void newChatForScope()}>
+        <Icon name="plus" size={16} />
       </button>
-    {:else}
-      <button type="button" class="send" aria-label="Send" title="Send" disabled={!text.trim()} onclick={submit}>
-        <Icon name="send" size={18} />
+      <button type="button" class="icon-btn" class:active={showTips}
+        aria-label="Suggested prompts" title="Suggested prompts" aria-pressed={showTips}
+        onclick={() => { showTips = !showTips }}>
+        <Icon name="sparkles" size={16} />
       </button>
-    {/if}
+      <span class="spacer"></span>
+      <div class="picker" bind:this={picker}>
+        <button type="button" class="model" aria-expanded={pickerOpen}
+          onclick={() => void togglePicker()}>
+          <span>{currentModel}</span>
+          <Icon name="chevron-down" size={13} class={pickerOpen ? 'up' : ''} />
+        </button>
+        {#if pickerOpen}
+          <div class="menu" role="dialog" tabindex="-1" aria-label="Choose model"
+            onkeydown={(event) => { if (event.key === 'Escape') pickerOpen = false }}>
+            <form onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
+              <input bind:this={modelInput} bind:value={draftModel} aria-label="Model id"
+                placeholder="model id" spellcheck="false" />
+              <button type="submit" class="mini">Use</button>
+            </form>
+            {#each models as model (model)}
+              <button type="button" class="item" class:current={model === currentModel}
+                onclick={() => chooseModel(model)}>{model}</button>
+            {/each}
+            {#if chatModel(chat)}
+              <button type="button" class="item" onclick={() => chooseModel(null)}>
+                Provider default ({settings.value.provider.model || 'none'})
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+      {#if streaming}
+        <button type="button" class="send stop" aria-label="Stop" title="Stop"
+          onclick={() => void stopStreaming()}>
+          <Icon name="circle-x" size={18} />
+        </button>
+      {:else}
+        <button type="button" class="send" aria-label="Send" title="Send" disabled={!text.trim()}
+          onclick={submit}>
+          <Icon name="send" size={18} />
+        </button>
+      {/if}
+      <button type="button" class="icon-btn" aria-label="Regenerate answer" title="Regenerate"
+        disabled={!chat || !chats.messages.length || streaming}
+        onclick={() => void regenerate()}>
+        <Icon name="rotate-ccw" size={15} />
+      </button>
+    </div>
   </div>
+  {#if showTips && suggestions.length}
+    <div class="tips">
+      <p class="group"><Icon name="sparkles" size={12} /> Suggested</p>
+      {#each suggestions as suggestion (suggestion)}
+        <button type="button" onclick={() => { text = suggestion; box?.focus() }}>
+          {suggestion}
+        </button>
+      {/each}
+    </div>
+  {/if}
 </footer>
 
 <style>
@@ -57,14 +159,17 @@
     box-sizing: border-box;
     max-width: 46rem;
     margin: 0 auto var(--sp-3);
-    padding: var(--sp-2) var(--sp-2) var(--sp-1);
+    padding: 0 var(--sp-2) var(--sp-1);
     width: calc(100% - 2 * var(--sp-4));
+  }
+  .field {
+    padding: var(--sp-2) var(--sp-2) var(--sp-1);
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
     background: color-mix(in srgb, var(--surface-1) 60%, var(--surface-0));
     box-shadow: var(--shadow-1);
   }
-  .composer:focus-within {
+  .field:focus-within {
     outline: var(--focus-ring);
     outline-offset: -2px;
   }
@@ -91,16 +196,116 @@
     align-items: center;
     gap: var(--sp-1);
   }
+  .icon-btn {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon-btn:hover:not(:disabled),
+  .icon-btn.active {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .icon-btn:active:not(:disabled) {
+    transform: scale(0.94);
+  }
+  .icon-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
   .spacer {
     flex: 1;
   }
+  .picker {
+    position: relative;
+  }
   .model {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
     max-width: 14rem;
-    overflow: hidden;
+    padding: var(--sp-05) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--muted);
+    font: inherit;
     font-size: var(--fs-xs);
+    cursor: pointer;
+  }
+  .model span {
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .model:hover,
+  .model:active {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .model :global(.up) {
+    transform: rotate(180deg);
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + var(--sp-1));
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    width: min(20rem, 80vw);
+    max-height: 16rem;
+    overflow-y: auto;
+    padding: var(--sp-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-3);
+    box-shadow: var(--shadow-1);
+    animation: gp-menu-in var(--t-fast) var(--ease-out);
+    transform-origin: bottom right;
+  }
+  .menu form {
+    display: flex;
+    gap: var(--sp-1);
+    padding: var(--sp-05);
+  }
+  .menu input {
+    flex: 1;
+    min-width: 0;
+    padding: var(--sp-05) var(--sp-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-0);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+  }
+  .mini,
+  .item {
+    padding: var(--sp-1) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .mini {
+    background: var(--surface-2);
+  }
+  .item:hover,
+  .item.current {
+    background: var(--surface-2);
+    color: var(--accent-fg);
   }
   .send {
     display: grid;
@@ -121,5 +326,34 @@
   .send:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+  .tips {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sp-0);
+    padding: var(--sp-2) var(--sp-1) 0;
+  }
+  .group {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    margin: 0 0 var(--sp-05);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .tips button {
+    padding: var(--sp-05) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-md);
+    text-align: left;
+    cursor: pointer;
+  }
+  .tips button:hover {
+    background: var(--surface-2);
   }
 </style>
