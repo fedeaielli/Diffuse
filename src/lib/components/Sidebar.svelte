@@ -124,7 +124,7 @@
   .link :global(.closed) {
     transform: rotate(-90deg);
   }
-  .link span:nth-of-type(1) {
+  .primary .link > span:first-of-type {
     flex: 1;
     overflow: hidden;
     white-space: nowrap;
