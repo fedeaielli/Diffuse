@@ -2,18 +2,18 @@
   // Derived from GitPad (GPL-3.0), commit 327f105.
   import { tick } from 'svelte'
   import { invoke } from '@tauri-apps/api/core'
+  import { open } from '@tauri-apps/plugin-dialog'
   import Icon from './Icon.svelte'
   import {
     chats,
     chatModel,
     getActiveChat,
     isStreaming,
-    newChatForScope,
-    regenerate,
     sendQuestion,
     setChatModel,
     stopStreaming,
   } from '../stores/chats.svelte'
+  import { pushToast } from '../stores/toasts.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
 
   let { suggestions = [] }: { suggestions?: string[] } = $props()
@@ -23,7 +23,6 @@
   let picker: HTMLDivElement | null = $state(null)
   let modelInput: HTMLInputElement | null = $state(null)
   let pickerOpen = $state(false)
-  let showTips = $state(true)
   let models = $state<string[]>([])
   let draftModel = $state('')
 
@@ -35,6 +34,7 @@
     if (streaming || !text.trim()) return
     void sendQuestion(text)
     text = ''
+    void tick().then(resize)
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -42,6 +42,13 @@
       event.preventDefault()
       submit()
     }
+  }
+
+  /// The field grows with pasted files and long questions, up to the cap.
+  function resize() {
+    if (!box) return
+    box.style.height = 'auto'
+    box.style.height = `${Math.min(box.scrollHeight, 160)}px`
   }
 
   // shortcut: the list is whatever the provider returns on open; endpoints
@@ -73,6 +80,32 @@
   function onWindowDown(event: PointerEvent) {
     if (pickerOpen && !picker?.contains(event.target as Node)) pickerOpen = false
   }
+
+  // shortcut: the file must already live in a registered project; reading an
+  // arbitrary path would bypass the validated roots. Upgrade with a dedicated
+  // attachment store if files outside projects ever need to be cited.
+  async function attachFile() {
+    const path = await open({
+      multiple: false,
+      title: 'Attach a file',
+      filters: [{ name: 'Text, Markdown, code and PDF', extensions: ['txt', 'md', 'markdown', 'pdf', 'json', 'toml', 'yaml', 'yml', 'rs', 'ts', 'tsx', 'js', 'jsx', 'py', 'go', 'c', 'cpp', 'h', 'java', 'css', 'html', 'xml', 'sql', 'sh', 'svg'] }],
+    })
+    if (typeof path !== 'string') return
+    try {
+      const file = await invoke<{ name: string; text: string; truncated: boolean }>('file_attach', { path })
+      const at = box?.selectionStart ?? text.length
+      const block = `From ${file.name}:\n\`\`\`\n${file.text}${file.truncated ? '\n… truncated at 256 KB' : ''}\n\`\`\`\n\n`
+      text = text.slice(0, at) + block + text.slice(at)
+      const end = at + block.length
+      void tick().then(() => {
+        resize()
+        box?.focus()
+        box?.setSelectionRange(end, end)
+      })
+    } catch (error) {
+      pushToast(String(error), 'error', 'app', { title: 'Cannot attach the file' })
+    }
+  }
 </script>
 
 <svelte:window onpointerdown={onWindowDown} />
@@ -85,17 +118,13 @@
       rows="2"
       aria-label="Message"
       placeholder="How can I help you today?"
+      oninput={resize}
       onkeydown={onKeydown}
     ></textarea>
     <div class="actions">
-      <button type="button" class="icon-btn" aria-label="New chat" title="New chat"
-        onclick={() => void newChatForScope()}>
+      <button type="button" class="icon-btn" aria-label="Attach a file" title="Attach a file"
+        onclick={() => void attachFile()}>
         <Icon name="plus" size={16} />
-      </button>
-      <button type="button" class="icon-btn" class:active={showTips}
-        aria-label="Suggested prompts" title="Suggested prompts" aria-pressed={showTips}
-        onclick={() => { showTips = !showTips }}>
-        <Icon name="sparkles" size={16} />
       </button>
       <span class="spacer"></span>
       <div class="picker" bind:this={picker}>
@@ -135,14 +164,9 @@
           <Icon name="send" size={18} />
         </button>
       {/if}
-      <button type="button" class="icon-btn" aria-label="Regenerate answer" title="Regenerate"
-        disabled={!chat || !chats.messages.length || streaming}
-        onclick={() => void regenerate()}>
-        <Icon name="rotate-ccw" size={15} />
-      </button>
     </div>
   </div>
-  {#if showTips && suggestions.length}
+  {#if chats.messages.length === 0 && suggestions.length}
     <div class="tips">
       <p class="group"><Icon name="sparkles" size={12} /> Suggested</p>
       {#each suggestions as suggestion (suggestion)}
@@ -173,12 +197,17 @@
     outline: var(--focus-ring);
     outline-offset: -2px;
   }
+  /* The wrapper is the composite control: one ring, not one per inner field. */
+  .field textarea:focus-visible {
+    outline: none;
+  }
   textarea {
     display: block;
     box-sizing: border-box;
     width: 100%;
     min-height: 2.6rem;
     max-height: 10rem;
+    overflow-y: auto;
     padding: var(--sp-1) var(--sp-2);
     border: 0;
     background: transparent;
@@ -208,8 +237,7 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .icon-btn:hover:not(:disabled),
-  .icon-btn.active {
+  .icon-btn:hover:not(:disabled) {
     background: var(--surface-2);
     color: var(--text);
   }

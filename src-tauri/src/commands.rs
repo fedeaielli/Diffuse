@@ -637,13 +637,8 @@ pub struct FilePreview {
     truncated: bool,
 }
 
-#[tauri::command]
-pub fn file_preview(
-    state: State<'_, Arc<AppState>>,
-    project_id: i64,
-    rel_path: String,
-) -> Result<FilePreview> {
-    let (path, kind) = resolved(&state, project_id, &rel_path)?;
+fn read_text(state: &AppState, project_id: i64, rel_path: &str) -> Result<FilePreview> {
+    let (path, kind) = resolved(state, project_id, rel_path)?;
     let parsed = if kind == FileKind::Pdf {
         parse::pdf::parse_pdf_limited(&path, Some(PREVIEW_LIMIT))
     } else {
@@ -678,6 +673,39 @@ pub fn file_preview(
         text,
         truncated,
     })
+}
+
+#[tauri::command]
+pub fn file_preview(
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+    rel_path: String,
+) -> Result<FilePreview> {
+    read_text(&state, project_id, &rel_path)
+}
+
+fn relative_in_project(root: &std::path::Path, picked: &std::path::Path) -> Option<String> {
+    picked.strip_prefix(root).ok().map(|rel| rel.to_string_lossy().into_owned())
+}
+
+/// Attach a picked file only when it resolves inside a registered project.
+#[tauri::command]
+pub fn file_attach(state: State<'_, Arc<AppState>>, path: String) -> Result<FilePreview> {
+    let picked = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
+    if !picked.is_file() {
+        return Err("Not a file".into());
+    }
+    let projects = lock(&state.db)?.projects().map_err(|e| e.to_string())?;
+    for project in projects {
+        let root = match checked_root(std::path::Path::new(&project.path)) {
+            Ok(root) => root,
+            Err(_) => continue, // a project whose folder moved cannot own a file
+        };
+        if let Some(rel) = relative_in_project(&root, &picked) {
+            return read_text(&state, project.id, &rel);
+        }
+    }
+    Err("Add the folder as a project before attaching a file from it".into())
 }
 
 #[tauri::command]
@@ -888,6 +916,16 @@ mod tests {
             "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
+    }
+
+    #[test]
+    fn attachments_only_resolve_inside_the_project_root() {
+        let root = std::path::Path::new("/home/fede/project");
+        assert_eq!(
+            relative_in_project(root, &root.join("docs/note.md")).as_deref(),
+            Some("docs/note.md")
+        );
+        assert!(relative_in_project(root, std::path::Path::new("/home/fede/elsewhere.md")).is_none());
     }
 
     #[test]

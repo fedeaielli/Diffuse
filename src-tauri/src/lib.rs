@@ -73,6 +73,7 @@ pub fn run() {
             commands::index_start,
             commands::index_cancel,
             commands::file_preview,
+            commands::file_attach,
             commands::file_open,
             commands::data_stats,
             commands::settings_export,
