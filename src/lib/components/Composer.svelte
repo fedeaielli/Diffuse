@@ -24,6 +24,7 @@
   let modelInput: HTMLInputElement | null = $state(null)
   let pickerOpen = $state(false)
   let models = $state<string[]>([])
+  let modelQuery = $state('')
   let draftModel = $state('')
 
   const streamingId = $derived(chats.streamingIds[0] ?? null)
@@ -31,6 +32,9 @@
   const streaming = $derived(streamingId !== null)
   const chat = $derived(getActiveChat())
   const currentModel = $derived(chatModel(chat) ?? (settings.value.provider.model || 'No model'))
+  const filteredModels = $derived(
+    models.filter((model) => model.toLowerCase().includes(modelQuery.trim().toLowerCase())),
+  )
 
   function submit() {
     if (streaming || !text.trim()) return
@@ -55,16 +59,21 @@
 
   // shortcut: the list is whatever the provider returns on open; endpoints
   // without /v1/models still work through the free-text field.
-  async function togglePicker() {
-    pickerOpen = !pickerOpen
-    if (!pickerOpen) return
-    draftModel = ''
+  async function loadModels() {
     try {
       const result = await invoke<{ models: string[] }>('provider_models')
       models = result.models
     } catch {
       models = []
     }
+  }
+
+  async function togglePicker() {
+    pickerOpen = !pickerOpen
+    if (!pickerOpen) return
+    draftModel = ''
+    modelQuery = ''
+    await loadModels()
     void tick().then(() => modelInput?.focus())
   }
 
@@ -129,7 +138,8 @@
       </button>
       <span class="spacer"></span>
       <div class="picker" bind:this={picker}>
-        <button type="button" class="model" title={currentModel} aria-expanded={pickerOpen}
+        <button type="button" class="model" title={currentModel} aria-label="Choose model"
+          aria-expanded={pickerOpen}
           onclick={() => void togglePicker()}>
           <span>{currentModel}</span>
           <Icon name="chevron-down" size={13} class={pickerOpen ? 'up' : ''} />
@@ -137,17 +147,33 @@
         {#if pickerOpen}
           <div class="menu" role="dialog" tabindex="-1" aria-label="Choose model"
             onkeydown={(event) => { if (event.key === 'Escape') pickerOpen = false }}>
-            <form onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
+            <div class="menu-head">
+              <label class="filter">
+                <Icon name="search" size={13} />
+                <input bind:value={modelQuery} aria-label="Filter models" placeholder="Filter models"
+                  spellcheck="false" />
+              </label>
+              <button type="button" class="icon-btn" aria-label="Refresh models" title="Refresh models"
+                onclick={() => void loadModels()}>
+                <Icon name="refresh-cw" size={14} />
+              </button>
+            </div>
+            <form class="custom-model" onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
               <input bind:this={modelInput} bind:value={draftModel} aria-label="Model id"
-                placeholder="model id" spellcheck="false" />
+                placeholder="or paste a model id" spellcheck="false" />
               <button type="submit" class="mini">Use</button>
             </form>
-            {#each models as model (model)}
-              <button type="button" class="item" class:current={model === currentModel}
-                onclick={() => chooseModel(model)}>{model}</button>
-            {/each}
+            <div class="model-list">
+              {#each filteredModels as model (model)}
+                <button type="button" class="item" class:current={model === currentModel}
+                  onclick={() => chooseModel(model)}>{model}</button>
+              {/each}
+              {#if filteredModels.length === 0}
+                <p class="hint">{models.length ? 'No model matches.' : 'The provider returned no models.'}</p>
+              {/if}
+            </div>
             {#if chatModel(chat)}
-              <button type="button" class="item" onclick={() => chooseModel(null)}>
+              <button type="button" class="item reset" onclick={() => chooseModel(null)}>
                 Provider default ({settings.value.provider.model || 'none'})
               </button>
             {/if}
@@ -294,9 +320,8 @@
     z-index: 2;
     display: flex;
     flex-direction: column;
-    width: min(20rem, 80vw);
-    max-height: 16rem;
-    overflow-y: auto;
+    width: min(22rem, 84vw);
+    max-height: 20rem;
     padding: var(--sp-1);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
@@ -305,21 +330,58 @@
     animation: gp-menu-in var(--t-fast) var(--ease-out);
     transform-origin: bottom right;
   }
-  .menu form {
+  .menu-head {
     display: flex;
+    align-items: center;
     gap: var(--sp-1);
-    padding: var(--sp-05);
+    padding: 0 var(--sp-05) var(--sp-1);
+    border-bottom: 1px solid var(--divider);
+  }
+  .filter {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--sp-1);
+    min-width: 0;
+    padding: 0 var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-0);
+    color: var(--muted);
   }
   .menu input {
     flex: 1;
     min-width: 0;
-    padding: var(--sp-05) var(--sp-1);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--surface-0);
+    padding: var(--sp-1) 0;
+    border: 0;
+    background: transparent;
     color: var(--text);
     font: inherit;
     font-size: var(--fs-sm);
+  }
+  .custom-model {
+    display: flex;
+    gap: var(--sp-1);
+    padding: var(--sp-1) var(--sp-05);
+    border-bottom: 1px solid var(--divider);
+  }
+  .custom-model input {
+    padding: var(--sp-05) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-0);
+  }
+  .model-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--sp-05) 0;
+  }
+  .hint {
+    margin: 0;
+    padding: var(--sp-1) var(--sp-2);
+    color: var(--muted);
+    font-size: var(--fs-xs);
   }
   .mini,
   .item {
@@ -340,6 +402,13 @@
   .item.current {
     background: var(--surface-2);
     color: var(--accent-fg);
+  }
+  .item.reset {
+    margin-top: var(--sp-05);
+    padding-top: var(--sp-2);
+    border-top: 1px solid var(--divider);
+    border-radius: 0 0 var(--r-sm) var(--r-sm);
+    color: var(--muted);
   }
   .send {
     display: grid;
