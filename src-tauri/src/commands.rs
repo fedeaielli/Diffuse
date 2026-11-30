@@ -201,12 +201,42 @@ fn model_path() -> std::path::PathBuf {
     models_dir().join(E5_MODEL_FILE)
 }
 
+fn model_cache_hit(cached: &Option<(u64, i64, String)>, len: u64, mtime: i64) -> Option<String> {
+    cached
+        .as_ref()
+        .filter(|entry| entry.0 == len && entry.1 == mtime)
+        .map(|entry| entry.2.clone())
+}
+
 #[tauri::command]
-pub fn model_status() -> ModelStatus {
+pub fn model_status(state: State<'_, Arc<AppState>>) -> ModelStatus {
+    model_status_from(&state)
+}
+
+fn model_status_from(state: &AppState) -> ModelStatus {
     let path = model_path();
-    let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+    let meta = std::fs::metadata(&path).ok();
+    let bytes = meta.as_ref().map(|meta| meta.len()).unwrap_or(0);
+    let mtime = meta
+        .as_ref()
+        .and_then(|meta| meta.modified().ok())
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|time| time.as_millis() as i64)
+        .unwrap_or(0);
     // "Ready" must mean loadable, not "a file with that name exists".
-    let ready = bytes > 0 && sha256_file(&path).is_ok_and(|sha| sha == E5_ONNX_SHA);
+    let hash = state
+        .model_hash
+        .lock()
+        .ok()
+        .and_then(|cache| model_cache_hit(&cache, bytes, mtime))
+        .or_else(|| {
+            let sha = sha256_file(&path).ok()?;
+            if let Ok(mut cache) = state.model_hash.lock() {
+                *cache = Some((bytes, mtime, sha.clone()));
+            }
+            Some(sha)
+        });
+    let ready = bytes > 0 && hash.is_some_and(|sha| sha == E5_ONNX_SHA);
     ModelStatus {
         ready,
         path: path.display().to_string(),
@@ -231,7 +261,10 @@ pub async fn model_fetch(
         .map_err(|e| e.to_string())?;
         // The old session, if any, points at the previous file.
         state.reset_embedder();
-        Ok(model_status())
+        if let Ok(mut cache) = state.model_hash.lock() {
+            *cache = None;
+        }
+        Ok(model_status_from(&state))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -846,6 +879,9 @@ pub fn data_reset(state: State<'_, Arc<AppState>>, remove_model: bool) -> Result
     lock(&state.db)?.reset_data().map_err(|e| e.to_string())?;
     if remove_model {
         state.reset_embedder();
+        if let Ok(mut cache) = state.model_hash.lock() {
+            *cache = None;
+        }
         let _ = std::fs::remove_file(model_path());
         let _ = std::fs::remove_file(models_dir().join(format!("{E5_MODEL_FILE}.part")));
     }
@@ -1038,6 +1074,15 @@ mod tests {
     fn stream_errors_are_redacted_before_the_webview() {
         let error = "provider failed with sk-live-123 at /v1/chat".to_string();
         assert_eq!(redact_log(&error), "provider failed with [redacted] at /v1/chat");
+    }
+
+    #[test]
+    fn model_hash_cache_only_hits_the_same_file_version() {
+        let cached = Some((100, 12, "abc".into()));
+        assert_eq!(model_cache_hit(&cached, 100, 12).as_deref(), Some("abc"));
+        assert!(model_cache_hit(&cached, 101, 12).is_none());
+        assert!(model_cache_hit(&cached, 100, 13).is_none());
+        assert!(model_cache_hit(&None, 100, 12).is_none());
     }
 
     #[test]

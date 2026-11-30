@@ -20,6 +20,8 @@ pub struct AppState {
     pub config_path: PathBuf,
     pub data_dir: PathBuf,
     embedder: Mutex<Option<Arc<FastEmbedder>>>,
+    /// (size, mtime in ms, SHA-256) so model_status does not rehash 118 MB.
+    pub model_hash: Mutex<Option<(u64, i64, String)>>,
     /// One flag per streaming chat, so Stop reaches the worker thread.
     pub cancels: Mutex<HashMap<i64, Arc<AtomicBool>>>,
     /// Same, keyed by project id, kept apart from the chat flags.
@@ -41,6 +43,7 @@ impl AppState {
             config_path,
             data_dir: data_dir.to_path_buf(),
             embedder: Mutex::new(None),
+            model_hash: Mutex::new(None),
             cancels: Mutex::new(HashMap::new()),
             index_cancels: Mutex::new(HashMap::new()),
             watchers: Mutex::new(HashMap::new()),
