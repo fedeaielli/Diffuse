@@ -8,6 +8,7 @@
   import { pushToast } from '../stores/toasts.svelte'
   import { openPreview } from '../stores/ui.svelte'
   import { openExternal } from '../utils/open'
+  import { formatDuration } from '../utils/format'
   import Icon from './Icon.svelte'
 
   const { message, streaming = false }: { message: ChatMessage; streaming?: boolean } = $props()
@@ -17,7 +18,7 @@
     !isUser && !streaming && !isStreaming(message.chatId) && chats.messages.at(-1)?.id === message.id,
   )
   const duration = $derived(
-    message.durationMs === null ? '' : `${(message.durationMs / 1000).toFixed(1)} s`,
+    message.durationMs === null ? '' : formatDuration(message.durationMs),
   )
   const tps = $derived(
     message.tokensOut && message.durationMs && message.durationMs >= 500 && !message.error
@@ -125,7 +126,7 @@
         <Icon name="trash-2" size={14} />
       </button>
       {#if duration}
-        <span class="meta">{duration}{#if tps} · {tps} t/s{/if}</span>
+        <span class="meta" dir="auto">{duration}{#if tps} · {tps} t/s{/if}</span>
       {/if}
     </div>
   {/if}
@@ -212,6 +213,8 @@
     gap: var(--sp-1);
   }
   .citation {
+    max-width: 100%;
+    overflow: hidden;
     padding: var(--sp-05) var(--sp-2);
     border: 1px solid var(--border);
     border-radius: var(--r-pill);
@@ -219,6 +222,8 @@
     color: var(--accent-fg);
     font-family: var(--font-mono, monospace);
     font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
     cursor: pointer;
   }
   .citation:hover {
@@ -288,9 +293,11 @@
     background: var(--surface-0);
   }
   .md :global(pre code) {
+    overflow-wrap: anywhere;
     padding: 0;
     background: transparent;
     font-size: var(--fs-sm);
+    white-space: pre-wrap;
   }
   .md :global(blockquote) {
     margin: 0 0 var(--sp-2);
