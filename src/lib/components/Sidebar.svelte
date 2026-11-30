@@ -30,7 +30,6 @@
     <button type="button" class="link" onclick={() => { ui.commandOpen = true }}>
       <Icon name="search" size={15} />
       <span>Search</span>
-      <kbd>Ctrl P</kbd>
     </button>
     <button type="button" class="link" class:active={ui.modelsOpen} onclick={() => { ui.modelsOpen = !ui.modelsOpen }}>
       <Icon name="cpu" size={15} />
@@ -129,11 +128,6 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  kbd {
-    color: var(--muted);
-    font-family: inherit;
-    font-size: var(--fs-2xs);
   }
   .scroll {
     flex: 1;

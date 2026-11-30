@@ -99,7 +99,7 @@
       </button>
       <span class="spacer"></span>
       <div class="picker" bind:this={picker}>
-        <button type="button" class="model" aria-expanded={pickerOpen}
+        <button type="button" class="model" title={currentModel} aria-expanded={pickerOpen}
           onclick={() => void togglePicker()}>
           <span>{currentModel}</span>
           <Icon name="chevron-down" size={13} class={pickerOpen ? 'up' : ''} />
@@ -225,12 +225,14 @@
   }
   .picker {
     position: relative;
+    min-width: 0;
+    flex-shrink: 1;
   }
   .model {
     display: flex;
     align-items: center;
     gap: var(--sp-1);
-    max-width: 14rem;
+    max-width: min(14rem, 40%);
     padding: var(--sp-05) var(--sp-2);
     border: 0;
     border-radius: var(--r-sm);
@@ -241,6 +243,7 @@
     cursor: pointer;
   }
   .model span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

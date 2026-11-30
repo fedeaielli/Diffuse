@@ -57,8 +57,9 @@
     {embedded ? 'e5-small' : 'Model missing'}
   </button>
 
-  <button type="button" class="item" use:tip={'Provider model'} onclick={() => openSettings('models')}>
-    {provider.model || 'No model'}
+  <button type="button" class="item model" title={provider.model || 'No model'}
+    use:tip={'Provider model'} onclick={() => openSettings('models')}>
+    <span>{provider.model || 'No model'}</span>
   </button>
 
   <button
@@ -89,6 +90,7 @@
     display: flex;
     align-items: center;
     gap: var(--sp-1);
+    min-width: 0;
     padding: 0 var(--sp-1);
     border: 0;
     border-radius: 0;
@@ -100,6 +102,13 @@
   .item:hover {
     background: var(--surface-2);
     color: var(--text);
+  }
+  .item.model {
+    max-width: min(14rem, 30vw);
+  }
+  .item.model span {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .spacer {
     flex: 1;
