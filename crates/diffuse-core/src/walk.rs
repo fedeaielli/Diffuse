@@ -26,7 +26,16 @@ const SKIP_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", ".codex",
 
 /// Secrets must never enter the index: a hidden file or a private key could be
 /// shipped to a cloud provider inside a prompt.
-const DENY_NAMES: &[&str] = &["id_rsa", "id_ed25519", "id_ecdsa"];
+/// shortcut: exact filenames only, extend when a new secret format matters.
+const DENY_NAMES: &[&str] = &[
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "private_key.pem",
+    "secrets.yaml",
+    "credentials.json",
+];
 
 pub fn walk_project(root: &Path, opts: &WalkOptions) -> Result<Vec<Candidate>> {
     let excludes = exclude_set(opts)?;
@@ -137,6 +146,7 @@ mod tests {
         std::fs::create_dir(root.join("src")).unwrap();
         std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
         std::fs::write(root.join("big.txt"), "x".repeat(4096)).unwrap();
+        std::fs::write(root.join("secrets.yaml"), "key: secret").unwrap();
 
         let files = walk_project(root, &opts()).unwrap();
         let names: Vec<&str> = files.iter().map(|f| f.rel.as_str()).collect();
