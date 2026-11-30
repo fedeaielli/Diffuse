@@ -637,7 +637,25 @@ pub struct FilePreview {
     truncated: bool,
 }
 
-fn read_text(path: &std::path::Path, kind: FileKind) -> Result<FilePreview> {
+/// Extensions lie: a Markdown file named .pdf is still Markdown.
+fn has_pdf_magic(path: &std::path::Path) -> bool {
+    use std::io::Read;
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return false,
+    };
+    let mut head = [0u8; 5];
+    file.read_exact(&mut head).is_ok() && &head == b"%PDF-"
+}
+
+fn read_text(path: &std::path::Path, declared: FileKind) -> Result<FilePreview> {
+    // shortcut: magic-byte sniffing only corrects .pdf; other extensions are
+    // trusted. Upgrade with full content sniffing if mislabeled code appears.
+    let kind = if declared == FileKind::Pdf && !has_pdf_magic(path) {
+        FileKind::Text
+    } else {
+        declared
+    };
     let parsed = if kind == FileKind::Pdf {
         parse::pdf::parse_pdf_limited(&path, Some(PREVIEW_LIMIT))
     } else {
@@ -902,6 +920,16 @@ mod tests {
             "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
+    }
+
+    #[test]
+    fn pdf_magic_distinguishes_a_real_pdf_from_markdown() {
+        let path = std::env::temp_dir().join(format!("diffuse-magic-{}.pdf", std::process::id()));
+        std::fs::write(&path, "# Not a PDF\n").unwrap();
+        assert!(!has_pdf_magic(&path));
+        std::fs::write(&path, b"%PDF-1.4\n").unwrap();
+        assert!(has_pdf_magic(&path));
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]
