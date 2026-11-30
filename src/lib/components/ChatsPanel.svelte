@@ -16,15 +16,24 @@
   import { indexState } from '../stores/index.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { ui } from '../stores/ui.svelte'
+  import { relativeTime } from '../utils/format'
 
   let editing = $state<number | null>(null)
   let draft = $state('')
   let query = $state('')
+  let limit = $state(100)
   let projectsRow = $state<HTMLButtonElement>()
 
   // shortcut: titles only; message bodies need a dedicated backend FTS command.
   const items = $derived(globalChats().filter((chat) => chat.title.toLowerCase().includes(query.trim().toLowerCase())))
+  // shortcut: first 100 chats only; swap for virtualization if scroll stutters.
+  const visible = $derived(items.slice(0, limit))
   const busy = $derived(indexState.status === 'indexing')
+
+  $effect(() => {
+    query
+    limit = 100
+  })
 
   const DATE_GROUPS = ['Today', 'Yesterday', 'Earlier this week', 'Earlier'] as const
 
@@ -43,7 +52,7 @@
   const groups = $derived(
     DATE_GROUPS.map((label) => ({
       label,
-      chats: items.filter((chat) => bucket(chat.updatedAt) === label),
+      chats: visible.filter((chat) => bucket(chat.updatedAt) === label),
     })).filter((group) => group.chats.length > 0),
   )
 
@@ -188,7 +197,7 @@
 
 <section class="globals">
   <p class="date">Chats</p>
-  {#if items.length === 0}
+  {#if visible.length === 0}
     <div class="empty">
       <p class="hint">Chats that search every project will appear here.</p>
     </div>
@@ -201,6 +210,13 @@
         {/each}
       </ul>
     {/each}
+    {#if visible.length < items.length}
+      <ul class="list">
+        <li><button type="button" class="row add" onclick={() => { limit += 100 }}>
+          Show more ({items.length - visible.length} left)
+        </button></li>
+      </ul>
+    {/if}
   {/if}
 </section>
 
@@ -227,6 +243,7 @@
         ondblclick={() => startRename(chat.id, chat.title)}
       >
         <span class="name">{chat.title}</span>
+        <span class="when">{relativeTime(chat.updatedAt)}</span>
       </button>
       <span class="acts">
         <button
@@ -387,9 +404,15 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .count {
+  .count,
+  .when {
     color: var(--muted);
     font-size: var(--fs-xs);
+  }
+  .when {
+    flex: 0 0 auto;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
   .dot {
     flex: 0 0 6px;
