@@ -39,6 +39,16 @@
       const screen = params.get('screen')
       if (screen) { ui.settingsOpen = true; ui.settingsTab = screen }
       if (params.get('view') === 'files') { ui.activeView = 'files'; ui.modelsOpen = false }
+      if (params.get('focus') === '1' || params.get('attach') === '1') {
+        void (async () => {
+          await new Promise((resolve) => setTimeout(resolve, 300))
+          if (params.get('attach') === '1') {
+            document.querySelector('button[aria-label="Attach a file"]')?.click()
+          } else {
+            document.querySelector('textarea')?.focus()
+          }
+        })()
+      }
 
       const LONG_URL = 'https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved'
       const LONG_MODEL = 'openrouter/anthropic/claude-3.7-sonnet:beta-20250914-preview-with-a-very-long-accessible-identifier'
@@ -147,6 +157,8 @@
             case 'provider_models': return { models: mode === 'worst' ? [LONG_MODEL, 'a@b.test', 'qwen3:1.7b'] : ['qwen3:1.7b'], ms: 1284 }
             case 'provider_key_status': return true
             case 'model_status': return { ready: mode !== 'empty', path: '/tmp/model.onnx', bytes: 118000000, pinnedSha256: 'a'.repeat(64) }
+            case 'plugin:dialog|open': return '/home/fede/docs/note.md'
+            case 'file_attach': return { name: 'note.md', text: 'Line one\nLine two with a long unbreakable path https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments', truncated: false }
             case 'data_stats': return { dataDir: '/home/fede/.local/share/diffuse/with/a/very/long/data/directory/that/keeps/going', modelsDir: '/tmp/models', dbBytes: 1284000000, modelBytes: 118000000 }
             case 'logs_list': return [{ name: 'diffuse-2025-09-14-with-a-long-rotated-log-name.log', bytes: 12840000, modified: 1735689600 }]
             case 'logs_read': return `INFO started\nWARN a warning line that is quite long ${'x'.repeat(200)}\nERROR provider failed with sk-live-123 at /v1/chat\nINFO done`
