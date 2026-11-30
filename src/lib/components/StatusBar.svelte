@@ -33,28 +33,28 @@
     onclick={() => openSettings('indexing')}
   >
     <span class="dot" class:busy={indexState.status === 'indexing'} class:err={indexState.status === 'error'}></span>
-    {indexState.status === 'indexing'
+    <span class="label">{indexState.status === 'indexing'
       ? `Indexing ${indexState.done}/${indexState.total}${indexState.startedAt ? ` · ${clock(elapsed)}` : ''}`
       : indexState.status === 'error'
         ? 'Index error'
         : embedded
           ? 'Index ready'
-          : 'Index idle'}
+          : 'Index idle'}</span>
   </button>
 
   <button
     type="button"
-    class="item"
+    class="item optional"
     use:tip={'Active project'}
     onclick={() => openSettings('indexing')}
   >
-    {activeProject?.name ?? (projects.items.length === 0 ? 'No project' : 'No active project')}
+    <span class="label">{activeProject?.name ?? (projects.items.length === 0 ? 'No project' : 'No active project')}</span>
   </button>
 
   <span class="spacer"></span>
 
-  <button type="button" class="item" use:tip={'Embedding model'} onclick={() => openSettings('models')}>
-    {embedded ? 'e5-small' : 'Model missing'}
+  <button type="button" class="item optional" use:tip={'Embedding model'} onclick={() => openSettings('models')}>
+    <span class="label">{embedded ? 'e5-small' : 'Model missing'}</span>
   </button>
 
   <button type="button" class="item model" title={provider.model || 'No model'}
@@ -69,7 +69,7 @@
     onclick={() => openSettings('indexing')}
   >
     <span class="dot" class:off={!watcher}></span>
-    Watcher {watcher ? 'on' : 'off'}
+    <span class="label">Watcher {watcher ? 'on' : 'off'}</span>
   </button>
 </footer>
 
@@ -91,6 +91,7 @@
     align-items: center;
     gap: var(--sp-1);
     min-width: 0;
+    flex-shrink: 1;
     padding: 0 var(--sp-1);
     border: 0;
     border-radius: 0;
@@ -103,12 +104,25 @@
     background: var(--surface-2);
     color: var(--text);
   }
+  .item .label,
+  .item.model span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .item.model {
     max-width: min(14rem, 30vw);
   }
   .item.model span {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* At 720 px the chat header already names the project and the model settings
+     are one click away: those two items only crowd the status strip. */
+  @media (max-width: 720px) {
+    .item.optional {
+      display: none;
+    }
   }
   .spacer {
     flex: 1;

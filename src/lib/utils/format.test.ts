@@ -13,8 +13,9 @@ describe('formatDuration', () => {
 })
 
 describe('relativeTime', () => {
-  it('uses minutes just now', () => {
-    expect(relativeTime(Date.now() / 1000 - 120)).toContain('2')
+  it('uses the clock for today and minutes for recent chats', () => {
+    expect(relativeTime(Date.now() / 1000)).toMatch(/\d+:\d+/)
+    expect(relativeTime(Date.now() / 1000 - 172_800)).toContain('2')
   })
 
   it('falls back to a date after a week', () => {

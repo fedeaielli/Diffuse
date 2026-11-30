@@ -58,7 +58,7 @@
   <div class="foot">
     <button type="button" class="link" onclick={() => openSettings('account')}>
       <span class="avatar">{settings.value.profile.initials}</span>
-      <span class="who">{settings.value.profile.name}</span>
+      <span class="who" title={settings.value.profile.name}>{settings.value.profile.name}</span>
     </button>
     <button type="button" class="link" onclick={() => openSettings('appearance')}>
       <Icon name="settings" size={15} />

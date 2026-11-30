@@ -17,6 +17,9 @@ export function relativeTime(seconds: number): string {
   if (days > 7) {
     return new Intl.DateTimeFormat(undefined, { day: '2-digit', month: 'short' }).format(date)
   }
+  if (days === 0) {
+    return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }).format(date)
+  }
   const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
   const minutes = Math.round((date.getTime() - now.getTime()) / 60_000)
   if (Math.abs(minutes) < 60) return formatter.format(minutes, 'minute')
