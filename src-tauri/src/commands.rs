@@ -682,6 +682,11 @@ pub fn data_stats(state: State<'_, Arc<AppState>>) -> DataStats {
 
 #[tauri::command]
 pub fn settings_export(state: State<'_, Arc<AppState>>, path: String) -> Result<()> {
+    // shortcut: path comes from the UI save dialog and is only checked for its
+    // extension; move the dialog into Rust if a second caller ever appears.
+    if !path.to_ascii_lowercase().ends_with(".json") {
+        return Err("Settings must be exported to a .json file".into());
+    }
     let config = lock(&state.config)?.clone();
     config
         .save(std::path::Path::new(&path))
