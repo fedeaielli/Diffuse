@@ -18,6 +18,9 @@ Third-party assets and libraries:
   See src/lib/icons/LICENSE.
 - Lucide icons, Copyright (c) Lucide Contributors, ISC License. Path data is
   copied into src/lib/components/Icon.svelte.
+- Thinking orbs, Copyright (c) 2026 Jakub Antalik / Libraries.dev, MIT License.
+  The searching and working geometries are ported to Svelte in
+  src/lib/components/ThinkingOrb.svelte.
 - intfloat/multilingual-e5-small, MIT License.
 - PDFium, Copyright 2014 The PDFium Authors, BSD 3-Clause License. The
   encrypted.pdf test fixture comes from PDFium testing/resources, same license.

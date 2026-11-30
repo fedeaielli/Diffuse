@@ -6,10 +6,11 @@
   import { chats, citationsOf, deleteMessage, isStreaming, regenerate, type ChatMessage } from '../stores/chats.svelte'
   import { confirmDialog } from '../stores/confirm.svelte'
   import { pushToast } from '../stores/toasts.svelte'
-  import { openPreview } from '../stores/ui.svelte'
+  import { openPreview, ui } from '../stores/ui.svelte'
   import { openExternal } from '../utils/open'
   import { formatDuration } from '../utils/format'
   import Icon from './Icon.svelte'
+  import ThinkingOrb from './ThinkingOrb.svelte'
 
   const { message, streaming = false }: { message: ChatMessage; streaming?: boolean } = $props()
   const citations = $derived(citationsOf(message))
@@ -92,7 +93,13 @@
   {:else}
     <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized above -->
     <div class="content md" bind:this={body}>
-      {@html html}{#if streaming}<span class="caret" aria-hidden="true"></span>{/if}
+      {#if streaming && !message.content}
+        <ThinkingOrb
+          state={message.reasoning ? 'working' : 'searching'}
+          dark={ui.theme !== 'vs'}
+        />
+      {/if}
+      {@html html}{#if streaming && message.content}<span class="caret" aria-hidden="true"></span>{/if}
     </div>
   {/if}
   {#if message.error}

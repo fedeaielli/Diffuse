@@ -62,6 +62,10 @@
       const config = (overrides = {}) => ({
         ...structuredClone(DEFAULT_CONFIG),
         onboarded: true,
+        appearance: {
+          ...DEFAULT_CONFIG.appearance,
+          theme: params.get('theme') || 'dark',
+        },
         ...overrides,
       })
 
@@ -157,7 +161,12 @@
             case 'config_get': return data.config
             case 'projects_list': return data.projects
             case 'chats_list': return data.chats
-            case 'chat_messages': return data.messages
+            case 'chat_messages': return params.get('orb') === '1'
+              ? [{ id: -1, chatId: 1, role: 'assistant', content: '',
+                   reasoning: params.get('reasoning') === '1' ? 'Checking sources…' : null,
+                   createdAt: 1735689600, model: null, tokensIn: null, tokensOut: null,
+                   durationMs: null, citationsJson: null, error: null }, ...data.messages]
+              : data.messages
             case 'files_list': return data.files
             case 'provider_models': return { models: mode === 'worst' ? [LONG_MODEL, 'a@b.test', 'qwen3:1.7b'] : ['qwen3:1.7b'], ms: 1284 }
             case 'provider_key_status': return true
