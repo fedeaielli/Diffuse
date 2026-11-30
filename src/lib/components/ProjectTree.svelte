@@ -1,5 +1,4 @@
 <script lang="ts">
-  import FileIcon from './FileIcon.svelte'
   import Icon from './Icon.svelte'
   import type { FileEntry } from '../stores/projects.svelte'
   import { openFilePreview } from '../stores/ui.svelte'
@@ -96,7 +95,7 @@
             <Icon name="chevron-right" size={12} />
           </span>
         {/if}
-        <FileIcon name={row.node.name} dir={row.node.dir} size={14} />
+        <Icon name={row.node.dir ? 'folder' : 'file-text'} size={14} />
         <span class="name">{row.node.name}</span>
         {#if !row.node.dir}
           <span

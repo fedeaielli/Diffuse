@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import FileIcon from './FileIcon.svelte'
   import Icon from './Icon.svelte'
   import {
     chats,
@@ -136,7 +135,7 @@
                 <span class="chevron" class:closed={!expanded(project.id)} aria-hidden="true">
                   <Icon name="chevron-right" size={12} />
                 </span>
-                <FileIcon name={project.name} dir size={14} />
+                <Icon name="folder" size={14} />
                 <span class="name">{project.name}</span>
                 <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
                 <span class="count">{chatsHere.length}</span>

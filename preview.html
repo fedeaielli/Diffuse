@@ -46,7 +46,7 @@
         const phase = params.get('phase')
         if (phase === 'thinking' || phase === 'searching' || phase === 'processing' || phase === 'writing') chats.phase = phase
       }
-      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1') {
+      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('toggle') === '1') {
         void (async () => {
           await new Promise((resolve) => setTimeout(resolve, 300))
           if (params.get('attach') === '1') {
@@ -57,6 +57,12 @@
             document.querySelector('input[aria-label="Search chats"]')?.focus()
           } else if (params.get('orbclick') === '1') {
             document.querySelector('button[aria-label="Toggle reasoning"]')?.click()
+          } else if (params.get('menu') === '1') {
+            document.querySelector('.globals .row')?.dispatchEvent(
+              new MouseEvent('contextmenu', { bubbles: true, clientX: 300, clientY: 300 }),
+            )
+          } else if (params.get('toggle') === '1') {
+            document.querySelector('button[aria-label="Hide sidebar"]')?.click()
           } else {
             document.querySelector('textarea')?.focus()
           }

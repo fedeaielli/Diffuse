@@ -14,8 +14,6 @@ Third-party assets and libraries:
 
 - Hanken Grotesk font, Copyright (c) The Hanken Grotesk Project Authors,
   SIL Open Font License 1.1. See public/fonts/OFL.txt.
-- vscode-icons artwork, Copyright (c) VSCode Icons Team, MIT License.
-  See src/lib/icons/LICENSE.
 - Lucide icons, Copyright (c) Lucide Contributors, ISC License. Path data is
   copied into src/lib/components/Icon.svelte.
 - Thinking orbs, Copyright (c) 2026 Jakub Antalik / Libraries.dev, MIT License.
