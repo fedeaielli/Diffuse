@@ -43,12 +43,18 @@
       if (params.get('stream') === '1') {
         chats.streamingIds = [1]
         if (params.get('stopping') === '1') chats.stoppingIds = [1]
+        const phase = params.get('phase')
+        if (phase === 'thinking' || phase === 'searching' || phase === 'processing') chats.phase = phase
       }
-      if (params.get('focus') === '1' || params.get('attach') === '1') {
+      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1') {
         void (async () => {
           await new Promise((resolve) => setTimeout(resolve, 300))
           if (params.get('attach') === '1') {
             document.querySelector('button[aria-label="Attach a file"]')?.click()
+          } else if (params.get('picker') === '1') {
+            document.querySelector('button[aria-label="Choose model"]')?.click()
+          } else if (params.get('search') === '1') {
+            document.querySelector('input[aria-label="Search chats"]')?.focus()
           } else {
             document.querySelector('textarea')?.focus()
           }
@@ -168,7 +174,14 @@
                    durationMs: null, citationsJson: null, error: null }, ...data.messages]
               : data.messages
             case 'files_list': return data.files
-            case 'provider_models': return { models: mode === 'worst' ? [LONG_MODEL, 'a@b.test', 'qwen3:1.7b'] : ['qwen3:1.7b'], ms: 1284 }
+            case 'provider_models': return {
+              models: [
+                'qwen3:1.7b', 'qwen3:4b', 'llama3.2:3b', 'mistral:7b-instruct',
+                'gemma3:12b', 'deepseek-r1:8b', 'phi4:14b', 'nomic-embed-text',
+                LONG_MODEL, 'a@b.test',
+              ],
+              ms: 1284,
+            }
             case 'provider_key_status': return true
             case 'model_status': return { ready: mode !== 'empty', path: '/tmp/model.onnx', bytes: 118000000, pinnedSha256: 'a'.repeat(64) }
             case 'plugin:dialog|open': return '/home/fede/docs/note.md'

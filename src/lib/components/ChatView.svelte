@@ -3,13 +3,7 @@
   import Composer from './Composer.svelte'
   import SourcePreview from './SourcePreview.svelte'
   import Icon from './Icon.svelte'
-  import {
-    chats,
-    getActiveChat,
-    isStreaming,
-    newChatForScope,
-    regenerate,
-  } from '../stores/chats.svelte'
+  import { chats, getActiveChat } from '../stores/chats.svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import { getActiveProject, loadFiles, projectById, projects } from '../stores/projects.svelte'
   import { ui, toggleSidebar } from '../stores/ui.svelte'
@@ -77,25 +71,6 @@
     <h1 title={activeChat?.title ?? 'New chat'}>{activeChat?.title ?? 'New chat'}</h1>
     <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
     <span class="spacer"></span>
-    <button
-      type="button"
-      class="icon-btn"
-      aria-label="New chat"
-      title="New chat"
-      onclick={() => void newChatForScope()}
-    >
-      <Icon name="square-pen" size={14} />
-    </button>
-    <button
-      type="button"
-      class="icon-btn"
-      aria-label="Regenerate answer"
-      title="Regenerate answer"
-      disabled={!activeChat || !hasMessages || isStreaming(activeChat.id)}
-      onclick={() => void regenerate()}
-    >
-      <Icon name="rotate-ccw" size={14} />
-    </button>
   </header>
 
   <div class="body" bind:this={scroller} onscroll={onScroll}>

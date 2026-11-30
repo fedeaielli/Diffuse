@@ -4,9 +4,8 @@
   import FilesPanel from './FilesPanel.svelte'
   import RightPanel from './RightPanel.svelte'
   import Icon from './Icon.svelte'
-  import { ui, toggleSidebar, openSettings } from '../stores/ui.svelte'
+  import { ui, toggleSidebar } from '../stores/ui.svelte'
   import { newChatForScope } from '../stores/chats.svelte'
-  import { settings } from '../stores/settings.svelte'
 </script>
 
 <aside class="panel">
@@ -55,12 +54,6 @@
       <FilesPanel />
     {/if}
   </div>
-  <div class="foot">
-    <button type="button" class="link" onclick={() => openSettings('account')}>
-      <span class="avatar">{settings.value.profile.initials}</span>
-      <span class="who" title={settings.value.profile.name}>{settings.value.profile.name}</span>
-    </button>
-  </div>
 </aside>
 
 <style>
@@ -79,8 +72,10 @@
     gap: var(--sp-2);
     box-sizing: border-box;
     min-height: var(--h-tabbar);
-    padding: 0 var(--sp-25);
-    border-bottom: 1px solid var(--border);
+    padding: 0 var(--sp-3);
+    border-bottom: 1px solid var(--divider);
+  }
+  .brand {
     color: var(--text);
     font-size: var(--fs-md);
     font-weight: 600;
@@ -104,7 +99,7 @@
     border-radius: var(--r-sm);
     color: var(--muted);
     font: inherit;
-    font-size: var(--fs-md);
+    font-size: var(--fs-sm);
     text-align: left;
     cursor: pointer;
   }
@@ -130,29 +125,16 @@
     min-height: 0;
     overflow: auto;
   }
-  .foot {
-    display: flex;
-    flex-direction: column;
-    gap: var(--sp-0);
-    padding: var(--sp-1);
-    border-top: 1px solid var(--divider);
-  }
-  .avatar {
-    display: grid;
-    flex: 0 0 auto;
-    place-items: center;
-    width: 20px;
-    height: 20px;
-    border-radius: var(--r-pill);
-    background: color-mix(in srgb, var(--accent) 24%, var(--surface-2));
-    color: var(--text);
+  .scroll :global(.date) {
+    color: var(--muted);
     font-size: var(--fs-2xs);
-    font-weight: 600;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
-  .foot .who {
-    flex: 1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .scroll :global(.date.sub) {
+    font-size: var(--fs-xs);
+    letter-spacing: 0;
+    text-transform: none;
   }
 </style>

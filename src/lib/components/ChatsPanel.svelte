@@ -287,6 +287,10 @@
     outline: var(--focus-ring);
     outline-offset: -2px;
   }
+  /* The wrapper is the control: one ring, not one per inner field. */
+  .search input:focus-visible {
+    outline: none;
+  }
   .search input {
     flex: 1;
     min-width: 0;
@@ -335,7 +339,7 @@
     cursor: pointer;
   }
   .folder.child {
-    padding-left: calc(var(--sp-1) + 12px);
+    padding-left: calc(var(--sp-1) + var(--sp-3));
   }
   .chevron {
     display: grid;
@@ -367,14 +371,15 @@
     list-style: none;
   }
   .chat-list {
-    padding-left: 12px;
+    padding-left: var(--sp-3);
   }
   .date {
     margin: var(--sp-2) 0 var(--sp-05);
     padding: 0 var(--sp-2);
     color: var(--muted);
     font-size: var(--fs-2xs);
-    letter-spacing: 0.06em;
+    font-weight: 500;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
   .date.sub {
@@ -408,6 +413,7 @@
   .when {
     color: var(--muted);
     font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
   }
   .when {
     flex: 0 0 auto;
