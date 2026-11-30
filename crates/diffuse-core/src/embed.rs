@@ -298,6 +298,10 @@ mod tests {
 
     #[test]
     fn bundled_assets_match_the_supply_chain_pins() {
+        assert_eq!(
+            E5_MODEL_ID,
+            format!("multilingual-e5-small:onnx:{}", &E5_ONNX_SHA[..8])
+        );
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pins: serde_json::Value =
             serde_json::from_reader(fs::File::open(root.join("fixtures/supply-chain.json")).unwrap())
