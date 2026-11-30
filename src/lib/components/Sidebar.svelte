@@ -21,7 +21,7 @@
       <Icon name="panel-left" size={14} />
     </button>
   </div>
-  <nav class="primary" aria-label="Sidebar">
+  <nav class="actions" aria-label="Sidebar actions">
     <button type="button" class="link" onclick={() => void newChatForScope()}>
       <Icon name="square-pen" size={15} />
       <span>New chat</span>
@@ -30,25 +30,17 @@
       <Icon name="search" size={15} />
       <span>Search</span>
     </button>
-    <button type="button" class="link" class:active={ui.modelsOpen} onclick={() => { ui.modelsOpen = !ui.modelsOpen }}>
-      <Icon name="cpu" size={15} />
-      <span>Models</span>
-      <Icon name="chevron-down" size={13} class={!ui.modelsOpen ? 'closed' : ''} />
-    </button>
-    <button
-      type="button"
-      class="link"
-      class:active={ui.activeView === 'chats' && ui.sidebarOpen}
-      onclick={() => { ui.activeView = 'chats'; ui.modelsOpen = false }}
-    >
-      <Icon name="messages-square" size={15} />
-      <span>Chats</span>
-    </button>
   </nav>
   <div class="scroll">
-    {#if ui.modelsOpen}
+    <details class="models" bind:open={ui.modelsOpen}>
+      <summary>
+        <Icon name="cpu" size={15} />
+        <span>Models</span>
+        <Icon name="chevron-down" size={13} class={!ui.modelsOpen ? 'closed' : ''} />
+      </summary>
       <RightPanel />
-    {:else if ui.activeView === 'chats'}
+    </details>
+    {#if ui.activeView === 'chats'}
       <ChatsPanel />
     {:else}
       <FilesPanel />
@@ -81,14 +73,15 @@
     font-weight: 600;
     letter-spacing: -0.01em;
   }
-  .primary {
+  .actions {
     display: flex;
     flex-direction: column;
     gap: var(--sp-0);
     padding: var(--sp-2) var(--sp-1);
     border-bottom: 1px solid var(--divider);
   }
-  .link {
+  .link,
+  .models summary {
     display: flex;
     align-items: center;
     gap: var(--sp-2);
@@ -103,22 +96,30 @@
     text-align: left;
     cursor: pointer;
   }
-  .link:hover {
+  .link:hover,
+  .models summary:hover {
     background: var(--surface-2);
     color: var(--text);
   }
-  .link.active {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-    color: var(--accent-fg);
-  }
-  .link :global(.closed) {
-    transform: rotate(-90deg);
-  }
-  .primary .link > span:first-of-type {
+  .link > span:first-of-type,
+  .models summary > span:first-of-type {
     flex: 1;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+  .models :global(.closed) {
+    transform: rotate(-90deg);
+  }
+  .models summary {
+    list-style: none;
+  }
+  .models summary::-webkit-details-marker {
+    display: none;
+  }
+  .models[open] summary {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent-fg);
   }
   .scroll {
     flex: 1;

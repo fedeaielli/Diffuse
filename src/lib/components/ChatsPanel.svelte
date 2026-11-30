@@ -95,14 +95,8 @@
   }
 </script>
 
-<div class="head">
-  <label class="search">
-    <Icon name="search" size={13} />
-    <input bind:value={query} aria-label="Search chats" placeholder="Search chats" spellcheck="false" />
-  </label>
-</div>
-
 <section class="projects">
+  <p class="date group">Workspace</p>
   <div class="project-toggle">
     <button
       bind:this={projectsRow}
@@ -197,6 +191,12 @@
 
 <section class="globals">
   <p class="date">Chats</p>
+  <div class="head">
+    <label class="search">
+      <Icon name="search" size={13} />
+      <input bind:value={query} aria-label="Search chats" placeholder="Search chats" spellcheck="false" />
+    </label>
+  </div>
   {#if visible.length === 0}
     <div class="empty">
       <p class="hint">Chats that search every project will appear here.</p>
