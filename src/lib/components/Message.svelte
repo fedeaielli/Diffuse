@@ -222,11 +222,17 @@
     display: inline-flex;
     align-items: center;
     gap: var(--sp-2);
+    max-width: 100%;
     vertical-align: middle;
+    white-space: nowrap;
   }
   .phase {
+    min-width: 0;
+    overflow: hidden;
     color: var(--muted);
     font-size: var(--fs-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
     animation: phase-pulse 1.4s var(--ease-out) infinite alternate;
   }
   @keyframes phase-pulse {
