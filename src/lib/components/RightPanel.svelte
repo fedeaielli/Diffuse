@@ -176,23 +176,6 @@
               }}
             />
           </label>
-          <label class="field">
-            <span>Max output tokens</span>
-            <input
-              type="number"
-              min="128"
-              max="4096"
-              step="128"
-              value={profile.maxOutput}
-              onchange={(event) => {
-                settings.value.retrieval.maxOutput = Math.min(
-                  4096,
-                  Math.max(128, Number(event.currentTarget.value) || 128),
-                )
-                save()
-              }}
-            />
-          </label>
         {/if}
         <dl>
           <dt>Base URL</dt>

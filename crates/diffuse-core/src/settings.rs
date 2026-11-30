@@ -129,7 +129,6 @@ pub struct Retrieval {
     pub profile: Profile,
     pub context_window: u32,
     pub top_k: u32,
-    pub max_output: u32,
     pub history_turns: u32,
     pub min_term_hits: u32,
     pub mode: RetrievalMode,
@@ -141,7 +140,6 @@ impl Default for Retrieval {
             profile: Profile::Standard,
             context_window: 4096,
             top_k: 6,
-            max_output: 512,
             history_turns: 4,
             min_term_hits: 1,
             mode: RetrievalMode::Hybrid,
@@ -155,7 +153,6 @@ impl Default for Retrieval {
 pub struct Budget {
     pub context_window: u32,
     pub top_k: u32,
-    pub max_output: u32,
     pub history_turns: u32,
 }
 
@@ -165,25 +162,21 @@ impl Retrieval {
             Profile::Compact => Budget {
                 context_window: 2048,
                 top_k: 3,
-                max_output: 320,
                 history_turns: 1,
             },
             Profile::Standard => Budget {
                 context_window: 4096,
                 top_k: 6,
-                max_output: 1024,
                 history_turns: 4,
             },
             Profile::Roomy => Budget {
                 context_window: 8192,
                 top_k: 10,
-                max_output: 2048,
                 history_turns: 6,
             },
             Profile::Custom => Budget {
                 context_window: self.context_window.clamp(1024, 32_768),
                 top_k: self.top_k.clamp(1, 12),
-                max_output: self.max_output.clamp(128, 4096),
                 history_turns: self.history_turns.min(10),
             },
         }
@@ -367,19 +360,13 @@ mod tests {
     fn presets_decide_the_budget() {
         let mut retrieval = Retrieval::default();
         assert_eq!(retrieval.budget().context_window, 4096);
-        assert_eq!(retrieval.budget().max_output, 1024);
         retrieval.profile = Profile::Compact;
         assert_eq!(retrieval.budget().top_k, 3);
         retrieval.profile = Profile::Roomy;
-        assert_eq!(retrieval.budget().max_output, 2048);
+        assert_eq!(retrieval.budget().history_turns, 6);
         retrieval.profile = Profile::Custom;
         retrieval.top_k = 99;
-        retrieval.max_output = 1;
-        let budget = retrieval.budget();
-        assert_eq!(budget.top_k, 12);
-        assert_eq!(budget.max_output, 128);
-        retrieval.max_output = 9_999;
-        assert_eq!(retrieval.budget().max_output, 4096);
+        assert_eq!(retrieval.budget().top_k, 12);
     }
 
     #[test]

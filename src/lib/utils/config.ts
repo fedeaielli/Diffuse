@@ -13,7 +13,6 @@ export interface AppConfig {
     profile: string
     contextWindow: number
     topK: number
-    maxOutput: number
     historyTurns: number
     minTermHits: number
     mode: string
@@ -54,7 +53,6 @@ export const DEFAULT_CONFIG: AppConfig = {
     profile: 'standard',
     contextWindow: 4096,
     topK: 6,
-    maxOutput: 512,
     historyTurns: 4,
     minTermHits: 1,
     mode: 'hybrid',
@@ -83,7 +81,6 @@ export const DEFAULT_CONFIG: AppConfig = {
 export interface ProfileBudget {
   contextWindow: number
   topK: number
-  maxOutput: number
   historyTurns: number
 }
 
@@ -92,18 +89,17 @@ export interface ProfileBudget {
 export function budgetOf(retrieval: AppConfig['retrieval']): ProfileBudget {
   switch (retrieval.profile) {
     case 'compact':
-      return { contextWindow: 2048, topK: 3, maxOutput: 320, historyTurns: 1 }
+      return { contextWindow: 2048, topK: 3, historyTurns: 1 }
     case 'roomy':
-      return { contextWindow: 8192, topK: 10, maxOutput: 2048, historyTurns: 6 }
+      return { contextWindow: 8192, topK: 10, historyTurns: 6 }
     case 'custom':
       return {
         contextWindow: Math.min(32768, Math.max(1024, retrieval.contextWindow)),
         topK: Math.min(12, Math.max(1, retrieval.topK)),
-        maxOutput: Math.min(4096, Math.max(128, retrieval.maxOutput)),
         historyTurns: Math.min(10, retrieval.historyTurns),
       }
     default:
-      return { contextWindow: 4096, topK: 6, maxOutput: 1024, historyTurns: 4 }
+      return { contextWindow: 4096, topK: 6, historyTurns: 4 }
   }
 }
 

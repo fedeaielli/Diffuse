@@ -122,7 +122,6 @@ fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig
         api_key,
         temperature: config.provider.temperature,
         top_p: config.provider.top_p,
-        max_output: config.retrieval.budget().max_output,
     })
 }
 

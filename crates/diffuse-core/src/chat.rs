@@ -21,7 +21,6 @@ pub struct ChatConfig {
     pub api_key: Option<String>,
     pub temperature: f32,
     pub top_p: f32,
-    pub max_output: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -130,7 +129,6 @@ pub fn stream(
         "stream": true,
         "temperature": cfg.temperature,
         "top_p": cfg.top_p,
-        "max_tokens": cfg.max_output,
     });
     let mut request = agent()
         .post(url(cfg, "chat/completions"))
@@ -387,9 +385,7 @@ pub fn fit_sources(
     budget: Budget,
 ) -> Result<(Vec<Source>, Vec<ChatMessage>, usize)> {
     let mut used = estimate(SYSTEM_PROMPT)? + estimate(question)? + 16;
-    let limit = budget
-        .context_window
-        .saturating_sub(budget.max_output + 64) as usize;
+    let limit = budget.context_window.saturating_sub(64) as usize;
     let mut kept_history: Vec<ChatMessage> = Vec::new();
     for message in history.iter().rev().take(budget.history_turns as usize * 2) {
         let cost = estimate(&message.content)? + 4;
@@ -792,7 +788,6 @@ mod tests {
             api_key: Some("secret".into()),
             temperature: 0.2,
             top_p: 0.9,
-            max_output: 64,
         }
     }
 
@@ -986,7 +981,6 @@ mod tests {
             api_key: std::env::var("DIFFUSE_SSE_KEY").ok(),
             temperature: 0.2,
             top_p: 0.9,
-            max_output: 96,
         }
     }
 
@@ -1116,13 +1110,12 @@ mod tests {
             Budget {
                 context_window: 1024,
                 top_k: 6,
-                max_output: 128,
                 history_turns: 2,
             },
         )
         .unwrap();
         assert_eq!(sources.len(), 1);
         assert!(kept.len() <= 4);
-        assert!(used <= 1024 - 128);
+        assert!(used <= 1024 - 64);
     }
 }
