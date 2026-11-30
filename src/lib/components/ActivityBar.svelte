@@ -36,6 +36,16 @@
   <button
     type="button"
     class="item"
+    use:tip={'Account'}
+    aria-label="Account"
+    onclick={() => openSettings('account')}
+  >
+    <Icon name="user-round" size={20} />
+  </button>
+
+  <button
+    type="button"
+    class="item"
     use:tip={'Settings'}
     aria-label="Settings"
     onclick={() => openSettings('appearance')}

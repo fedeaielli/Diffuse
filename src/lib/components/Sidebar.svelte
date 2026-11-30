@@ -60,10 +60,6 @@
       <span class="avatar">{settings.value.profile.initials}</span>
       <span class="who" title={settings.value.profile.name}>{settings.value.profile.name}</span>
     </button>
-    <button type="button" class="link" onclick={() => openSettings('appearance')}>
-      <Icon name="settings" size={15} />
-      <span>Settings</span>
-    </button>
   </div>
 </aside>
 
