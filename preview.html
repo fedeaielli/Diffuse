@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Diffuse — break-ui harness</title>
+    <style>
+      body { margin: 0; background: #171513; color: #d8d3ca; font-family: system-ui, sans-serif; }
+      #data-toggle {
+        position: fixed; z-index: 99; left: 50%; bottom: 32px; transform: translateX(-50%);
+        display: flex; gap: 2px; padding: 3px; border-radius: 999px;
+        background: #2b2824; box-shadow: 0 2px 8px #0008;
+      }
+      #data-toggle a {
+        padding: 5px 10px; border-radius: 999px; color: #a39d93;
+        font: 12px system-ui, sans-serif; text-decoration: none;
+      }
+      #data-toggle a[aria-current="true"] { background: #f2eee4; color: #171513; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <nav id="data-toggle" aria-label="Dataset">
+      <a href="?data=demo">Demo data</a>
+      <a href="?data=worst">Worst case</a>
+      <a href="?data=empty">Empty</a>
+      <a href="?data=one">One</a>
+      <a href="?data=1k">1,000 rows</a>
+    </nav>
+    <script type="module">
+      import { DEFAULT_CONFIG } from '/src/lib/utils/config.ts'
+      import { ui } from '/src/lib/stores/ui.svelte'
+
+      const params = new URLSearchParams(location.search)
+      const mode = params.get('data') || 'demo'
+      document.querySelector(`#data-toggle a[href="?data=${mode}"]`)?.setAttribute('aria-current', 'true')
+      if (params.get('rtl') === '1') document.documentElement.dir = 'rtl'
+      if (params.get('zoom') === '2') DEFAULT_CONFIG.appearance.uiFontSize = 32
+      if (params.get('models') === '1') ui.modelsOpen = true
+      const screen = params.get('screen')
+      if (screen) { ui.settingsOpen = true; ui.settingsTab = screen }
+      if (params.get('view') === 'files') { ui.activeView = 'files'; ui.modelsOpen = false }
+
+      const LONG_URL = 'https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved'
+      const LONG_MODEL = 'openrouter/anthropic/claude-3.7-sonnet:beta-20250914-preview-with-a-very-long-accessible-identifier'
+      const LONG_TITLE = 'Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf'
+
+      const config = (overrides = {}) => ({
+        ...structuredClone(DEFAULT_CONFIG),
+        onboarded: true,
+        ...overrides,
+      })
+
+      const chat = (id, title, extra = {}) => ({
+        id, projectId: null, title,
+        createdAt: 1735689600, updatedAt: 1735689600, settingsJson: null,
+        ...extra,
+      })
+
+      const msg = (id, role, content, extra = {}) => ({
+        id, chatId: 1, role, content,
+        reasoning: null, createdAt: 1735689600, model: 'qwen3:1.7b',
+        tokensIn: 120, tokensOut: 84, durationMs: 4200,
+        citationsJson: null, error: null, ...extra,
+      })
+
+      const DEMO = {
+        config: config(),
+        projects: [{ id: 1, name: 'docs', path: '/home/fede/docs', status: 'idle' }],
+        chats: [chat(1, 'Explaining vector search'), chat(2, 'SQL migration notes'), chat(3, 'Weekend plans')],
+        messages: [msg(1, 'user', 'What is vector search?'), msg(2, 'assistant', 'It finds nearby meanings, not just matching words.')],
+        files: [{ relPath: 'notes/intro.md', kind: 'markdown', status: 'indexed', error: null, size: 2048 }],
+      }
+
+      const WORST = {
+        config: config({
+          profile: { name: 'Aleksandra Wiśniewska-Kowalczyk', initials: '👩🏽‍💻' },
+          provider: { ...DEFAULT_CONFIG.provider, model: LONG_MODEL },
+          ui: { ...DEFAULT_CONFIG.ui, sidebarWidth: 180 },
+        }),
+        projects: [
+          { id: 1, name: 'Konstantin Oberhauser-Wettstein', path: '/home/fede/projects/very-long-directory-name-for-a-workspace-with-many-nested-folders', status: 'error' },
+          { id: 2, name: 'Jo', path: '/tmp/j', status: 'indexing' },
+          { id: 3, name: 'Konstantin Oberhauser-Wettstein', path: '/tmp/duplicate', status: 'paused' },
+        ],
+        chats: [
+          chat(1, 'Christopher Alexander Montgomery III', { settingsJson: '{"topK":12,"model":"openrouter/anthropic/claude-3.7-sonnet:beta-20250914-preview-with-a-very-long-accessible-identifier"}' }),
+          chat(2, 'Jo'),
+          chat(3, '  Sam   Lee '),
+          chat(4, '<' + 'script>alert(1)</' + 'script> &amp; **bold**'),
+          chat(5, 'نور الهدى عبد الرحمن'),
+          chat(6, 'Đặng Thị Ngọc Hân'),
+          chat(7, '🦊 Fox'),
+          chat(8, LONG_TITLE),
+          chat(9, ''),
+          chat(10, LONG_MODEL.repeat(2)),
+          chat(11, 'Christopher Alexander Montgomery III'),
+        ],
+        messages: [
+          msg(1, 'user', '<b>literal</b> &amp; **not markdown**'),
+          msg(2, 'assistant', `See ${LONG_URL}\n\n\`\`\`rust\nfn main() { println!("long code line that should wrap somewhere sensible in a narrow chat column"); }\n\`\`\`\n\n**bold** and <` + 'script>alert(1)</' + 'script>', {
+            reasoning: 'Đặng Thị Ngọc Hân evaluated the retrieval candidates and then reconsidered the answer for a very long time because the source files disagree with each other.',
+            citationsJson: JSON.stringify([
+              { index: 1, chunkId: 11, projectId: 1, project: 'Konstantin Oberhauser-Wettstein', path: 'docs/very/deep/nested/Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf', locator: 'page 1284', text: 'quoted passage', validated: true },
+              { index: 2, chunkId: 12, projectId: 2, project: 'Jo', path: LONG_URL, locator: 'line 1', text: 'quoted passage', validated: false },
+            ]),
+            tokensOut: 0, durationMs: 4624000000,
+          }),
+          msg(3, 'assistant', 'Partial answer', { error: 'provider failed with sk-live-123 at /v1/chat: 429 too many requests', model: null, tokensIn: null, tokensOut: null, durationMs: null }),
+        ],
+        files: [
+          { relPath: 'Q3 Board Deck — FINAL (revised) v12 [approved by legal].pdf', kind: 'pdf', status: 'indexed', error: null, size: 1284000000 },
+          { relPath: 'IMG_20250914_183022_HDR_portrait_edited_edited.HEIC', kind: 'text', status: 'no_text', error: null, size: 0 },
+          { relPath: LONG_URL, kind: 'code', status: 'error', error: 'cannot parse a 2000-character pasted description that never ends and keeps going for a very long time', size: 1 },
+        ],
+      }
+
+      const EMPTY = {
+        config: config(), projects: [], chats: [], messages: [], files: [],
+      }
+
+      const ONE = {
+        config: config({ profile: { name: 'J', initials: 'J' } }),
+        projects: [{ id: 1, name: 'Jo', path: '/tmp/j', status: 'idle' }],
+        chats: [chat(1, 'Jo')],
+        messages: [msg(1, 'assistant', 'One answer.')],
+        files: [{ relPath: 'a.md', kind: 'markdown', status: 'indexed', error: null, size: 1 }],
+      }
+
+      const MANY = {
+        ...DEMO,
+        projects: [{ id: 1, name: 'docs', path: '/home/fede/docs', status: 'idle' }],
+        chats: Array.from({ length: 1000 }, (_, i) => chat(i + 1, i % 7 === 0 ? LONG_TITLE : 'Identical chat title')),
+        files: Array.from({ length: 1000 }, (_, i) => ({ relPath: `docs/file-${i}.md`, kind: 'markdown', status: 'indexed', error: null, size: 1024 })),
+      }
+
+      const data = { demo: DEMO, worst: WORST, empty: EMPTY, one: ONE, '1k': MANY }[mode] ?? DEMO
+
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' }, windows: {} },
+        invoke: async (cmd) => {
+          switch (cmd) {
+            case 'config_get': return data.config
+            case 'projects_list': return data.projects
+            case 'chats_list': return data.chats
+            case 'chat_messages': return data.messages
+            case 'files_list': return data.files
+            case 'provider_models': return { models: mode === 'worst' ? [LONG_MODEL, 'a@b.test', 'qwen3:1.7b'] : ['qwen3:1.7b'], ms: 1284 }
+            case 'provider_key_status': return true
+            case 'model_status': return { ready: mode !== 'empty', path: '/tmp/model.onnx', bytes: 118000000, pinnedSha256: 'a'.repeat(64) }
+            case 'data_stats': return { dataDir: '/home/fede/.local/share/diffuse/with/a/very/long/data/directory/that/keeps/going', modelsDir: '/tmp/models', dbBytes: 1284000000, modelBytes: 118000000 }
+            case 'logs_list': return [{ name: 'diffuse-2025-09-14-with-a-long-rotated-log-name.log', bytes: 12840000, modified: 1735689600 }]
+            case 'logs_read': return `INFO started\nWARN a warning line that is quite long ${'x'.repeat(200)}\nERROR provider failed with sk-live-123 at /v1/chat\nINFO done`
+            default: return null
+          }
+        },
+        transformCallback: (cb) => cb,
+        unregisterCallback: () => {},
+        convertFileSrc: (path) => path,
+      }
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
