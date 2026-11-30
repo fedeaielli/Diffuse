@@ -78,7 +78,12 @@
         max="480"
         value={indexing.chunkTokens}
         onchange={(e) => {
-          settings.value.indexing.chunkTokens = Math.min(480, Number(e.currentTarget.value) || 256)
+          const chunkTokens = Math.min(480, Number(e.currentTarget.value) || 256)
+          settings.value.indexing.chunkTokens = chunkTokens
+          settings.value.indexing.overlapTokens = Math.min(
+            settings.value.indexing.overlapTokens,
+            chunkTokens - 1,
+          )
           changed()
         }}
       />
@@ -91,7 +96,10 @@
         max="200"
         value={indexing.overlapTokens}
         onchange={(e) => {
-          settings.value.indexing.overlapTokens = Number(e.currentTarget.value) || 0
+          settings.value.indexing.overlapTokens = Math.min(
+            settings.value.indexing.chunkTokens - 1,
+            Number(e.currentTarget.value) || 0,
+          )
           changed()
         }}
       />

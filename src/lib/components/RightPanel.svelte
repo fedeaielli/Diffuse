@@ -158,6 +158,42 @@
             }}
           />
         </div>
+        {#if profile.profile === 'custom'}
+          <label class="field">
+            <span>Context window</span>
+            <input
+              type="number"
+              min="1024"
+              max="32768"
+              step="1024"
+              value={profile.contextWindow}
+              onchange={(event) => {
+                settings.value.retrieval.contextWindow = Math.min(
+                  32768,
+                  Math.max(1024, Number(event.currentTarget.value) || 1024),
+                )
+                save()
+              }}
+            />
+          </label>
+          <label class="field">
+            <span>Max output tokens</span>
+            <input
+              type="number"
+              min="128"
+              max="4096"
+              step="128"
+              value={profile.maxOutput}
+              onchange={(event) => {
+                settings.value.retrieval.maxOutput = Math.min(
+                  4096,
+                  Math.max(128, Number(event.currentTarget.value) || 128),
+                )
+                save()
+              }}
+            />
+          </label>
+        {/if}
         <dl>
           <dt>Base URL</dt>
           <dd class="path">{provider.baseUrl || 'Not set'}</dd>

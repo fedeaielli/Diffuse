@@ -38,6 +38,9 @@ fn host_of(url: &str) -> &str {
         .or_else(|| url.strip_prefix("http://"))
         .unwrap_or(url);
     let host_port = rest.split('/').next().unwrap_or_default();
+    if let Some(rest) = host_port.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest);
+    }
     host_port
         .rsplit_once(':')
         .map(|(host, _)| host)
@@ -74,16 +77,7 @@ fn validate_base_url(url: &str, allow_private: bool) -> Result<()> {
 }
 
 fn is_loopback(url: &str) -> bool {
-    let rest = url
-        .strip_prefix("http://")
-        .or_else(|| url.strip_prefix("https://"))
-        .unwrap_or(url);
-    let host_port = rest.split('/').next().unwrap_or_default();
-    let host = host_port
-        .rsplit_once(':')
-        .map(|(host, _)| host)
-        .unwrap_or(host_port);
-    matches!(host, "localhost" | "127.0.0.1" | "[::1]")
+    matches!(host_of(url), "localhost" | "127.0.0.1" | "::1")
 }
 
 /// A local endpoint needs no key: loopback, or a private LAN address. A missing
@@ -138,7 +132,8 @@ pub fn config_get(state: State<'_, Arc<AppState>>) -> Result<AppConfig> {
 }
 
 #[tauri::command]
-pub fn config_save(state: State<'_, Arc<AppState>>, config: AppConfig) -> Result<()> {
+pub fn config_save(state: State<'_, Arc<AppState>>, mut config: AppConfig) -> Result<()> {
+    config.indexing.clamp();
     validate_base_url(&config.provider.base_url, config.provider.allow_private_http)?;
     config.save(&state.config_path).map_err(|e| e.to_string())?;
     let previous = lock(&state.config)?.clone();
@@ -217,8 +212,10 @@ fn model_path() -> std::path::PathBuf {
 pub fn model_status() -> ModelStatus {
     let path = model_path();
     let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+    // "Ready" must mean loadable, not "a file with that name exists".
+    let ready = bytes > 0 && sha256_file(&path).is_ok_and(|sha| sha == E5_ONNX_SHA);
     ModelStatus {
-        ready: bytes > 0,
+        ready,
         path: path.display().to_string(),
         bytes,
         pinned_sha256: E5_ONNX_SHA.into(),
@@ -335,7 +332,13 @@ fn run_turn(
     channel: &Channel<AskEvent>,
 ) -> Result<()> {
     let cancel = Arc::new(AtomicBool::new(false));
-    lock(&state.cancels)?.insert(chat_id, cancel.clone());
+    {
+        let mut cancels = lock(&state.cancels)?;
+        if cancels.contains_key(&chat_id) {
+            return Err("A reply is already streaming in this chat".to_string());
+        }
+        cancels.insert(chat_id, cancel.clone());
+    }
     let result = (|| -> Result<()> {
         let config = provider_config(state)?;
         let retrieval = lock(&state.config)?.retrieval.clone();
@@ -360,6 +363,10 @@ fn run_turn(
                     },
                 )
                 .map_err(|e| e.to_string())?;
+            } else {
+                // Regenerate replaces the previous answer only after the
+                // provider config and the cancel slot were validated.
+                db.delete_last_assistant(chat_id).map_err(|e| e.to_string())?;
             }
         }
         let embedder = state.embedder();
@@ -400,7 +407,11 @@ pub async fn chat_send(
 ) -> Result<()> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        run_turn(&state, chat_id, question.trim(), true, &on_event)
+        let question = question.trim();
+        if question.is_empty() {
+            return Err("The question is empty".to_string());
+        }
+        run_turn(&state, chat_id, question, true, &on_event)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -415,7 +426,7 @@ pub async fn chat_regenerate(
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let question = {
-            let mut db = lock(&state.db)?;
+            let db = lock(&state.db)?;
             let messages = db.messages(chat_id).map_err(|e| e.to_string())?;
             let question = messages
                 .iter()
@@ -423,7 +434,6 @@ pub async fn chat_regenerate(
                 .find(|message| message.role == "user")
                 .map(|message| message.content.clone())
                 .ok_or_else(|| "no question to regenerate".to_string())?;
-            db.delete_last_assistant(chat_id).map_err(|e| e.to_string())?;
             question
         };
         run_turn(&state, chat_id, &question, false, &on_event)
@@ -497,11 +507,15 @@ pub async fn index_start(
 ) -> Result<()> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        if lock(&state.index_cancels)?.contains_key(&project_id) {
-            return Err("An index run for this project is already in progress".to_string());
-        }
         let cancel = Arc::new(AtomicBool::new(false));
-        lock(&state.index_cancels)?.insert(project_id, cancel.clone());
+        {
+            // Check and insert under one lock: two runs must not share a project.
+            let mut map = lock(&state.index_cancels)?;
+            if map.contains_key(&project_id) {
+                return Err("An index run for this project is already in progress".to_string());
+            }
+            map.insert(project_id, cancel.clone());
+        }
         let result = (|| -> Result<IndexReport> {
             let embedder = state
                 .embedder()
@@ -685,6 +699,7 @@ pub fn data_reset(state: State<'_, Arc<AppState>>, remove_model: bool) -> Result
     if remove_model {
         state.reset_embedder();
         let _ = std::fs::remove_file(model_path());
+        let _ = std::fs::remove_file(models_dir().join(format!("{E5_MODEL_FILE}.part")));
     }
     Ok(())
 }
@@ -799,6 +814,8 @@ mod tests {
         assert!(is_local("http://127.0.0.1:11434/v1"));
         assert!(is_local("http://localhost:8080/v1"));
         assert!(is_local("https://[::1]:443/v1"));
+        assert!(is_local("http://[::1]/v1"));
+        assert_eq!(host_of("http://[::1]:8080/v1"), "::1");
         assert!(is_local("http://192.168.1.10:8000/v1"));
         assert!(is_local("http://10.0.0.5:8889/v1"));
         assert!(is_local("http://172.16.4.2:8889/v1"));

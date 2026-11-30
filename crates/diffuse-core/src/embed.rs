@@ -59,7 +59,8 @@ pub fn ensure_model(
                 )));
             }
             fs::copy(source, &part)?;
-            progress(E5_ONNX_SHA.len() as u64, None);
+            let size = fs::metadata(&part)?.len();
+            progress(size, Some(size));
         }
         None => download(&part, &mut progress)?,
     }

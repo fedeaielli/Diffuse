@@ -72,7 +72,7 @@ pub fn now() -> i64 {
 
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut db = Self::connect(path)?;
+        let db = Self::connect(path)?;
         // No indexing job survives a restart: a stale "indexing" row would
         // leave the project spinner stuck forever.
         db.conn.execute(
@@ -282,6 +282,10 @@ impl Db {
 
     pub fn remove_project(&mut self, id: i64) -> Result<()> {
         self.conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        self.conn.execute(
+            "DELETE FROM meta WHERE key = ?1",
+            params![format!("generation:{id}")],
+        )?;
         Ok(())
     }
 
@@ -444,6 +448,21 @@ impl Db {
             params![project_id],
             |row| row.get(0),
         )?)
+    }
+
+    /// Which embedders produced this project's vectors. A mismatch with the
+    /// active model means every file must be re-embedded.
+    pub fn embedding_models(&self, project_id: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT DISTINCT e.model FROM embeddings e
+                 JOIN chunks c ON c.id = e.chunk_id
+                 JOIN files f ON f.id = c.file_id
+                 WHERE f.project_id = ?1",
+            )?;
+        let rows = stmt.query_map(params![project_id], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// FTS only. The caller passes an already sanitized MATCH expression.

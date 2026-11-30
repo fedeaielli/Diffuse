@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::chunk::MAX_RAW_TOKENS;
 use crate::error::Result;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,19 +171,19 @@ impl Retrieval {
             Profile::Standard => Budget {
                 context_window: 4096,
                 top_k: 6,
-                max_output: 512,
+                max_output: 1024,
                 history_turns: 4,
             },
             Profile::Roomy => Budget {
                 context_window: 8192,
                 top_k: 10,
-                max_output: 768,
+                max_output: 2048,
                 history_turns: 6,
             },
             Profile::Custom => Budget {
                 context_window: self.context_window.clamp(1024, 32_768),
                 top_k: self.top_k.clamp(1, 12),
-                max_output: self.max_output.clamp(128, 2048),
+                max_output: self.max_output.clamp(128, 4096),
                 history_turns: self.history_turns.min(10),
             },
         }
@@ -212,6 +213,15 @@ impl Default for Indexing {
             overlap_tokens: 32,
             excludes: Vec::new(),
         }
+    }
+}
+
+impl Indexing {
+    /// settings.json is hand-editable: an invalid pair must not turn every
+    /// index run into a project error.
+    pub fn clamp(&mut self) {
+        self.chunk_tokens = self.chunk_tokens.clamp(1, MAX_RAW_TOKENS as u32);
+        self.overlap_tokens = self.overlap_tokens.min(self.chunk_tokens - 1);
     }
 }
 
@@ -263,6 +273,7 @@ impl AppConfig {
                     }
                     config.version = 3;
                 }
+                config.indexing.clamp();
                 Ok(config)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
@@ -356,14 +367,19 @@ mod tests {
     fn presets_decide_the_budget() {
         let mut retrieval = Retrieval::default();
         assert_eq!(retrieval.budget().context_window, 4096);
+        assert_eq!(retrieval.budget().max_output, 1024);
         retrieval.profile = Profile::Compact;
         assert_eq!(retrieval.budget().top_k, 3);
+        retrieval.profile = Profile::Roomy;
+        assert_eq!(retrieval.budget().max_output, 2048);
         retrieval.profile = Profile::Custom;
         retrieval.top_k = 99;
         retrieval.max_output = 1;
         let budget = retrieval.budget();
         assert_eq!(budget.top_k, 12);
         assert_eq!(budget.max_output, 128);
+        retrieval.max_output = 9_999;
+        assert_eq!(retrieval.budget().max_output, 4096);
     }
 
     #[test]
@@ -385,5 +401,24 @@ mod tests {
         let kept = AppConfig::load(&path).unwrap();
         assert_eq!(kept.indexing.chunk_tokens, 400);
         assert_eq!(kept.indexing.overlap_tokens, 20);
+
+        old["indexing"]["chunkTokens"] = 900.into();
+        old["indexing"]["overlapTokens"] = 600.into();
+        std::fs::write(&path, serde_json::to_vec(&old).unwrap()).unwrap();
+        let clamped = AppConfig::load(&path).unwrap();
+        assert_eq!(clamped.indexing.chunk_tokens, 480);
+        assert_eq!(clamped.indexing.overlap_tokens, 479);
+    }
+
+    #[test]
+    fn overlap_never_reaches_the_chunk_size() {
+        let mut indexing = Indexing {
+            chunk_tokens: 16,
+            overlap_tokens: 32,
+            ..Indexing::default()
+        };
+        indexing.clamp();
+        assert_eq!(indexing.chunk_tokens, 16);
+        assert_eq!(indexing.overlap_tokens, 15);
     }
 }

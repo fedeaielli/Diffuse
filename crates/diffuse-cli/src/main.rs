@@ -219,7 +219,8 @@ fn print_progress(progress: IndexProgress) {
 
 fn print_model_progress(done: u64, total: Option<u64>) {
     let mib = done / (1024 * 1024);
-    if mib == 0 || mib % 16 != 0 {
+    let finished = total.is_some_and(|total| done >= total);
+    if !finished && (mib == 0 || mib % 16 != 0) {
         return;
     }
     match total {

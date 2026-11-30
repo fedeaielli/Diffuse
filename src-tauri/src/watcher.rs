@@ -42,18 +42,21 @@ pub fn spawn(state: &Arc<AppState>, project: &Project, debounce: Duration) -> Re
 }
 
 fn reindex(state: &AppState, project_id: i64) {
-    // A manual run already owns the project; its larger scan covers this edit.
-    if state
-        .index_cancels
-        .lock()
-        .map(|map| map.contains_key(&project_id))
-        .unwrap_or(true)
-    {
-        return;
-    }
     let Some(embedder) = state.embedder() else {
         return;
     };
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        // A manual run already owns the project; its larger scan covers this
+        // edit. Check and insert under one lock so neither run is lost.
+        let Ok(mut map) = state.index_cancels.lock() else {
+            return;
+        };
+        if map.contains_key(&project_id) {
+            return;
+        }
+        map.insert(project_id, cancel.clone());
+    }
     // The UI has no channel for a watcher run; the event is enough for the
     // Stop button and the status bar.
     let notify = |status: &str, chunks: usize| {
@@ -63,10 +66,6 @@ fn reindex(state: &AppState, project_id: i64) {
         );
     };
     notify("start", 0);
-    let cancel = Arc::new(AtomicBool::new(false));
-    if let Ok(mut map) = state.index_cancels.lock() {
-        map.insert(project_id, cancel.clone());
-    }
     let result = (|| -> Result<(), String> {
         let config = state.config.lock().map_err(|_| "config lock poisoned")?.clone();
         let project = {

@@ -94,16 +94,16 @@ export function budgetOf(retrieval: AppConfig['retrieval']): ProfileBudget {
     case 'compact':
       return { contextWindow: 2048, topK: 3, maxOutput: 320, historyTurns: 1 }
     case 'roomy':
-      return { contextWindow: 8192, topK: 10, maxOutput: 768, historyTurns: 6 }
+      return { contextWindow: 8192, topK: 10, maxOutput: 2048, historyTurns: 6 }
     case 'custom':
       return {
         contextWindow: Math.min(32768, Math.max(1024, retrieval.contextWindow)),
         topK: Math.min(12, Math.max(1, retrieval.topK)),
-        maxOutput: Math.min(2048, Math.max(128, retrieval.maxOutput)),
+        maxOutput: Math.min(4096, Math.max(128, retrieval.maxOutput)),
         historyTurns: Math.min(10, retrieval.historyTurns),
       }
     default:
-      return { contextWindow: 4096, topK: 6, maxOutput: 512, historyTurns: 4 }
+      return { contextWindow: 4096, topK: 6, maxOutput: 1024, historyTurns: 4 }
   }
 }
 

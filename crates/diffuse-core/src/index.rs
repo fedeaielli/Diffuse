@@ -49,6 +49,12 @@ pub fn index_project(
         ..Default::default()
     };
     let mut keep: Vec<String> = Vec::with_capacity(total);
+    // size+mtime says the bytes are the same, not that the vectors are: after a
+    // model switch the stored ones are unusable, so nothing may be skipped.
+    let model_changed = db
+        .embedding_models(project.id)?
+        .iter()
+        .any(|model| model != embedder.model_id());
 
     for (index, candidate) in candidates.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -64,7 +70,7 @@ pub fn index_project(
         // Hash only when the cheap signature changed: a rescan of an unchanged
         // tree must not read every file.
         if let Some(meta) = db.file_meta(project.id, &candidate.rel)? {
-            if meta.size == candidate.size && meta.mtime == candidate.mtime {
+            if !model_changed && meta.size == candidate.size && meta.mtime == candidate.mtime {
                 report.files_skipped += 1;
                 keep.push(candidate.rel.clone());
                 continue;
@@ -243,6 +249,49 @@ mod tests {
         let third = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
         assert_eq!(third.files_skipped, 2);
         assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+    }
+
+    struct OtherModel(FakeEmbedder);
+
+    impl crate::embed::Embedder for OtherModel {
+        fn model_id(&self) -> &str {
+            "fake:other:384"
+        }
+        fn dim(&self) -> usize {
+            self.0.dim()
+        }
+        fn embed_passages(&self, texts: &[&str]) -> crate::error::Result<Vec<Vec<f32>>> {
+            self.0.embed_passages(texts)
+        }
+    }
+
+    #[test]
+    fn a_new_embedding_model_reindexes_every_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.md"), "# Deploy\n\nThe health check waits.\n").unwrap();
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        let first = FakeEmbedder::new();
+        let cancel = AtomicBool::new(false);
+        let opts = IndexOptions::default();
+        index_project(&mut db, &project, &first, &opts, &cancel, |_| {}).unwrap();
+
+        let second = index_project(
+            &mut db,
+            &project,
+            &OtherModel(FakeEmbedder::new()),
+            &opts,
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(second.files_indexed, 1);
+        assert_eq!(second.files_skipped, 0);
+        assert!(!db.vector_rows(project.id, "fake:other:384", 384).unwrap().is_empty());
+        assert!(db.vector_rows(project.id, first.model_id(), 384).unwrap().is_empty());
     }
 
     #[test]
