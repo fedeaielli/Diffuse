@@ -239,8 +239,7 @@
     box-shadow: var(--shadow-1);
   }
   .field:focus-within {
-    outline: var(--focus-ring);
-    outline-offset: -2px;
+    border-color: var(--accent-fg);
   }
   .attachments {
     display: flex;

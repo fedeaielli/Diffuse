@@ -324,10 +324,9 @@
     color: var(--muted);
   }
   .search:focus-within {
-    outline: var(--focus-ring);
-    outline-offset: -2px;
+    border-color: var(--accent-fg);
   }
-  /* The wrapper is the control: one ring, not one per inner field. */
+  /* The wrapper is the control: one line, not one per inner field. */
   .search input:focus-visible {
     outline: none;
   }

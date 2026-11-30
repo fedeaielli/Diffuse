@@ -354,7 +354,6 @@
     box-sizing: border-box;
     flex: 0 0 auto;
     min-width: 0;
-    border: 1px solid var(--border);
     border-radius: var(--r-lg);
     overflow: hidden;
     background: var(--surface-1);
