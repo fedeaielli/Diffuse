@@ -73,6 +73,7 @@ export const chats = $state({
   citations: [] as Citation[],
   streamingIds: [] as number[],
   stoppingIds: [] as number[],
+  phase: null as 'thinking' | 'searching' | 'processing' | 'writing' | null,
   partials: {} as Record<number, ChatMessage>,
   degraded: false,
   error: '',
@@ -119,6 +120,7 @@ export function clearChats() {
   chats.citations = []
   chats.streamingIds = []
   chats.stoppingIds = []
+  chats.phase = null
   chats.partials = {}
   chats.error = ''
   chats.degraded = false
@@ -269,6 +271,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
   chats.degraded = false
   chats.sources = []
   chats.citations = []
+  chats.phase = 'thinking'
   if (question !== undefined) {
     chats.messages.push({
       id: -2,
@@ -311,10 +314,13 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
   channel.onmessage = (event) => {
     if (event.type === 'sources') {
       chats.sources = event.sources
+      chats.phase = 'searching'
     } else if (event.type === 'delta') {
       partial.content += event.text
+      chats.phase = 'writing'
     } else if (event.type === 'reasoning') {
       partial.reasoning = (partial.reasoning ?? '') + event.text
+      chats.phase = 'processing'
     } else if (event.type === 'error') {
       partial.error = event.message
       chats.error = event.message
@@ -346,6 +352,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
 async function finish(chatId: number) {
   chats.streamingIds = chats.streamingIds.filter((id) => id !== chatId)
   chats.stoppingIds = chats.stoppingIds.filter((id) => id !== chatId)
+  chats.phase = null
   delete chats.partials[chatId]
   if (chats.activeId === chatId) await loadMessages(chatId)
   await loadChats()

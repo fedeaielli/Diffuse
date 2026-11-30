@@ -28,6 +28,15 @@
   )
 
   let body = $state<HTMLDivElement | null>(null)
+  let reasoningOpen = $state(false)
+  const phase = $derived(
+    chats.phase === 'thinking' || chats.phase === 'searching' || chats.phase === 'processing'
+      ? chats.phase
+      : null,
+  )
+  const phaseText = $derived(
+    phase === 'searching' ? 'Searching sources…' : phase === 'processing' ? 'Processing…' : 'Thinking…',
+  )
 
   async function copy() {
     const text = isUser ? message.content : (body?.innerText ?? message.content)
@@ -83,8 +92,11 @@
 <article class="message" class:user={isUser}>
   <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
   {#if message.reasoning && !isUser}
-    <details class="reasoning">
-      <summary>Reasoning</summary>
+    <details class="reasoning" bind:open={reasoningOpen}>
+      <summary>
+        <Icon name={reasoningOpen ? 'chevron-down' : 'chevron-right'} size={13} />
+        <span>Reasoning</span>
+      </summary>
       <p>{message.reasoning}</p>
     </details>
   {/if}
@@ -93,11 +105,11 @@
   {:else}
     <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized above -->
     <div class="content md" bind:this={body}>
-      {#if streaming && !message.content}
-        <ThinkingOrb
-          state={message.reasoning ? 'working' : 'searching'}
-          dark={ui.theme !== 'vs'}
-        />
+      {#if streaming && phase}
+        <span class="pending">
+          <ThinkingOrb {phase} size={20} dark={ui.theme !== 'vs'} />
+          <span class="phase">{phaseText}</span>
+        </span>
       {/if}
       {@html html}{#if streaming && message.content}<span class="caret" aria-hidden="true"></span>{/if}
     </div>
@@ -206,9 +218,39 @@
       animation: none;
     }
   }
+  .pending {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    vertical-align: middle;
+  }
+  .phase {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    animation: phase-pulse 1.4s var(--ease-out) infinite alternate;
+  }
+  @keyframes phase-pulse {
+    from { opacity: 0.55; }
+    to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .phase {
+      animation: none;
+    }
+  }
   .reasoning {
     color: var(--muted);
     font-size: var(--fs-sm);
+  }
+  .reasoning summary {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    list-style: none;
+    cursor: pointer;
+  }
+  .reasoning summary::-webkit-details-marker {
+    display: none;
   }
   .reasoning p {
     margin: var(--sp-1) 0 0;

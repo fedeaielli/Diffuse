@@ -4,11 +4,15 @@
   import { prefersReducedMotion } from 'svelte/motion'
 
   let {
-    state = 'searching',
+    phase = 'thinking',
+    size = 64,
     dark = true,
-  }: { state?: 'searching' | 'working'; dark?: boolean } = $props()
+  }: {
+    phase?: 'thinking' | 'searching' | 'processing'
+    size?: 20 | 64
+    dark?: boolean
+  } = $props()
 
-  const SIZE = 64
   let canvas: HTMLCanvasElement
 
   interface Dot {
@@ -19,8 +23,6 @@
     white: number
     a?: number
   }
-
-  const rs = (SIZE / 300) ** 0.6
 
   function hashD(a: number, b: number): number {
     const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453
@@ -45,17 +47,25 @@
     }
   }
 
-  /// globe: a scan meridian sweeps a dotted sphere — the "searching" state.
-  function globe(t: number): Dot[] {
-    const radius = (SIZE / 2) * 0.82
-    const pt = makeProj(t * 0.5, 0.4 + 0.06 * Math.sin(t * 0.35), SIZE / 2, SIZE / 2, radius)
-    const scan = t * (0.5 + (1.7 - 0.5) * 4.08)
+  /// globe: a scan meridian sweeps a dotted sphere — "searching".
+  function globe(t: number, rs: number): Dot[] {
+    const small = size === 20
+    const rings = small ? 6 : 11
+    const density = small ? 14 : 29
+    const rBase = small ? 1.05 : 0.69
+    const rDepth = small ? 2.975 : 1.955
+    const rBoost = small ? 1.75 : 1.15
+    const scanMul = small ? 4.335 : 4.08
+    const dimBase = small ? 0.45 : 0.45
+    const radius = (size / 2) * 0.82
+    const pt = makeProj(t * 0.5, 0.4 + 0.06 * Math.sin(t * 0.35), size / 2, size / 2, radius)
+    const scan = t * (0.5 + (1.7 - 0.5) * scanMul)
     const dots: Dot[] = []
-    for (let li = 0; li <= 11; li++) {
-      const lat = -Math.PI / 2 + (li / 11) * Math.PI
+    for (let li = 0; li <= rings; li++) {
+      const lat = -Math.PI / 2 + (li / rings) * Math.PI
       const cosLat = Math.cos(lat)
       const sinLat = Math.sin(lat)
-      const count = Math.max(1, Math.round(Math.abs(cosLat) * 29))
+      const count = Math.max(1, Math.round(Math.abs(cosLat) * density))
       for (let lj = 0; lj < count; lj++) {
         const lon = (lj / count) * 2 * Math.PI
         const [x, y, z] = pt(cosLat * Math.cos(lon), sinLat, cosLat * Math.sin(lon))
@@ -64,21 +74,27 @@
         const boost = Math.exp(-(d * d) / 0.18) * Math.max(0, z)
         dots.push({
           x, y, z,
-          r: (0.69 + 1.955 * depth + 1.15 * boost) * rs,
+          r: (rBase + rDepth * depth + rBoost * boost) * rs,
           white: 0.62 - 0.54 * depth,
-          a: 0.45 + 0.55 * Math.min(1, boost),
+          a: dimBase + (1 - dimBase) * Math.min(1, boost),
         })
       }
     }
     return dots
   }
 
-  /// orbits: particles run on tilted ghost paths — the "working" state.
-  function orbits(t: number): Dot[] {
-    const R = (SIZE / 2) * 0.82
-    const pt = makeProj(t * 0.12, 0.3, SIZE / 2, SIZE / 2, 1)
+  /// orbits: particles run on tilted ghost paths — "thinking"/"processing".
+  function orbits(t: number, rs: number): Dot[] {
+    const small = size === 20
+    const orbitN = small ? 3 : 12
+    const ghostN = small ? 10 : 40
+    const ghostR = (small ? 2.16 : 0.9) * rs
+    const partR = (small ? 2.88 : 1.2) * rs
+    const partRDepth = (small ? 3.84 : 1.6) * rs
+    const R = (size / 2) * 0.82
+    const pt = makeProj(t * 0.12, 0.3, size / 2, size / 2, 1)
     const dots: Dot[] = []
-    for (let orb = 0; orb < 12; orb++) {
+    for (let orb = 0; orb < orbitN; orb++) {
       const h1 = hashD(orb, 1.7)
       const h2 = hashD(orb, 5.2)
       const h3 = hashD(orb, 8.9)
@@ -93,22 +109,22 @@
       const ul = Math.max(1e-6, Math.sqrt(ux * ux + uy * uy))
       ux /= ul
       uy /= ul
-      const vx = ny * 0 - nz * uy
-      const vy = nz * ux - nx * 0
+      const vx = -nz * uy
+      const vy = nz * ux
       const vz = nx * uy - ny * ux
       const speed = (0.25 + 0.55 * h3) * (h3 > 0.5 ? 1 : -1)
 
       const point = (a: number): [number, number, number] => {
         const c = Math.cos(a)
         const s = Math.sin(a)
-        return pt((ux * c + vx * s) * ro, (uy * c + vy * s) * ro, (vz * s) * ro)
+        return pt((ux * c + vx * s) * ro, (uy * c + vy * s) * ro, vz * s * ro)
       }
-      for (let k = 0; k < 40; k++) {
-        const [x, y, z] = point((k / 40) * 2 * Math.PI)
+      for (let k = 0; k < ghostN; k++) {
+        const [x, y, z] = point((k / ghostN) * 2 * Math.PI)
         const depth = (z / ro + 1) / 2
         dots.push({
           x, y, z,
-          r: 0.9 * rs,
+          r: ghostR,
           white: 0.72,
           a: 0.5 * (0.4 + 0.6 * depth),
         })
@@ -119,7 +135,7 @@
         const depth = (z / ro + 1) / 2
         dots.push({
           x, y, z,
-          r: (1.2 + 1.6 * depth) * rs,
+          r: partR + partRDepth * depth,
           white: 0.3 - 0.22 * depth,
         })
       }
@@ -129,17 +145,19 @@
 
   onMount(() => {
     const dpr = window.devicePixelRatio || 1
-    canvas.width = SIZE * dpr
-    canvas.height = SIZE * dpr
+    canvas.width = size * dpr
+    canvas.height = size * dpr
     const ctx = canvas.getContext('2d')!
     ctx.scale(dpr, dpr)
     let frame = 0
     const start = performance.now()
 
     const draw = (now: number) => {
-      ctx.clearRect(0, 0, SIZE, SIZE)
-      const t = ((now - start) / 1000) * (state === 'searching' ? 2.015 : 1.885)
-      const dots = (state === 'searching' ? globe(t) : orbits(t)).sort((a, b) => a.z - b.z)
+      const rs = (size / 300) ** 0.6
+      const speed = phase === 'searching' ? (size === 20 ? 2.665 : 2.015) : (size === 20 ? 3.9 : 1.885)
+      const t = ((now - start) / 1000) * speed
+      ctx.clearRect(0, 0, size, size)
+      const dots = (phase === 'searching' ? globe(t, rs) : orbits(t, rs)).sort((a, b) => a.z - b.z)
       for (const dot of dots) {
         const w = Math.min(1, Math.max(0, dot.white))
         const g = Math.round((dark ? 1 - w : w) * 255)
@@ -156,21 +174,20 @@
   })
 </script>
 
-<span class="orb">
-  <canvas bind:this={canvas} width={SIZE} height={SIZE} aria-hidden="true"></canvas>
-  <span class="label">{state === 'searching' ? 'Searching sources' : 'Thinking'}</span>
+<span class="orb" style:width="{size}px" style:height="{size}px">
+  <canvas bind:this={canvas} width={size} height={size} aria-hidden="true"></canvas>
+  <span class="label">{phase === 'searching' ? 'Searching sources' : phase === 'processing' ? 'Processing' : 'Thinking'}</span>
 </span>
 
 <style>
   .orb {
     display: inline-block;
-    width: 64px;
-    height: 64px;
+    flex: 0 0 auto;
   }
   canvas {
     display: block;
-    width: 64px;
-    height: 64px;
+    width: 100%;
+    height: 100%;
   }
   .label {
     position: absolute;
