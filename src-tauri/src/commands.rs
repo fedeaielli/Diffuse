@@ -86,16 +86,6 @@ fn is_local(url: &str) -> bool {
     is_loopback(url) || is_private_ipv4(host_of(url))
 }
 
-fn provider_config(state: &AppState) -> Result<ChatConfig> {
-    provider_settings(state, true)
-}
-
-/// `/v1/models` works before a default model exists: picking one is the point
-/// of the call.
-fn models_config(state: &AppState) -> Result<ChatConfig> {
-    provider_settings(state, false)
-}
-
 fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig> {
     let config = lock(&state.config)?.clone();
     validate_base_url(&config.provider.base_url, config.provider.allow_private_http)?;
@@ -190,7 +180,7 @@ pub struct ProviderModels {
 #[tauri::command]
 pub fn provider_models(state: State<'_, Arc<AppState>>) -> Result<ProviderModels> {
     let started = Instant::now();
-    let models = chat::list_models(&models_config(&state)?).map_err(|e| e.to_string())?;
+    let models = chat::list_models(&provider_settings(&state, false)?).map_err(|e| e.to_string())?;
     Ok(ProviderModels {
         models,
         ms: started.elapsed().as_millis(),
@@ -342,7 +332,7 @@ fn run_turn(
         cancels.insert(chat_id, cancel.clone());
     }
     let result = (|| -> Result<()> {
-        let config = provider_config(state)?;
+        let config = provider_settings(state, true)?;
         let retrieval = lock(&state.config)?.retrieval.clone();
         {
             let mut db = lock(&state.db)?;
