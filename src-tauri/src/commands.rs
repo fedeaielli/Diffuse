@@ -116,6 +116,9 @@ fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig
             ))
         }
     };
+    if api_key.is_none() && !is_local(&config.provider.base_url) {
+        return Err("Save an API key in Settings → Models for a remote provider".into());
+    }
     Ok(ChatConfig {
         base_url: config.provider.base_url,
         model: config.provider.model,
