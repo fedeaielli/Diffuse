@@ -1,4 +1,5 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
+import { save } from '@tauri-apps/plugin-dialog'
 import { pushToast } from './toasts.svelte'
 import { ui } from './ui.svelte'
 
@@ -198,6 +199,22 @@ export async function deleteChat(id: number) {
     }
   } catch (error) {
     pushToast(`Could not delete the chat: ${String(error)}`, 'error', 'app')
+  }
+}
+
+export async function exportChat(id: number) {
+  const chat = chats.items.find((item) => item.id === id)
+  const path = await save({
+    title: 'Export chat',
+    defaultPath: `${(chat?.title ?? 'chat').replace(/[^\w-]+/g, '-').slice(0, 60)}.md`,
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  })
+  if (typeof path !== 'string') return
+  try {
+    await invoke('chat_export', { chatId: id, path })
+    pushToast('Chat exported.', 'success', 'app')
+  } catch (error) {
+    pushToast(`Could not export the chat: ${String(error)}`, 'error', 'app')
   }
 }
 

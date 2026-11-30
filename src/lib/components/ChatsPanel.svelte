@@ -6,6 +6,7 @@
     chats,
     createChat,
     deleteChat,
+    exportChat,
     globalChats,
     projectChats,
     renameChat,
@@ -22,6 +23,7 @@
   let draft = $state('')
   let query = $state('')
   let limit = $state(100)
+  let menu = $state<{ id: number; title: string; x: number; y: number } | null>(null)
   let projectsRow = $state<HTMLButtonElement>()
 
   // shortcut: titles only; message bodies need a dedicated backend FTS command.
@@ -97,7 +99,12 @@
 
 <section class="projects group">
   <div class="group-head">
-    <p class="date group">Projects <span class="count">{projects.items.length}</span></p>
+    <button type="button" class="group-toggle" aria-expanded={settings.value.ui.projectsOpen}
+      onclick={toggleProjects}>
+      <Icon name="chevron-right" size={12} class={settings.value.ui.projectsOpen ? 'open' : ''} />
+      <span class="date group">Projects</span>
+      <span class="count">{projects.items.length}</span>
+    </button>
     <button
       bind:this={projectsRow}
       type="button"
@@ -227,36 +234,83 @@
         class:active={chats.activeId === chat.id}
         title={chat.title}
         onclick={() => void selectChat(chat.id)}
-        ondblclick={() => startRename(chat.id, chat.title)}
+        oncontextmenu={(event) => {
+          event.preventDefault()
+          menu = { id: chat.id, title: chat.title, x: event.clientX, y: event.clientY }
+        }}
       >
         <span class="name">{chat.title}</span>
         <span class="when">{relativeTime(chat.updatedAt)}</span>
       </button>
-      <span class="acts">
-        <button
-          type="button"
-          class="act"
-          aria-label="Rename chat"
-          title="Rename"
-          onclick={() => startRename(chat.id, chat.title)}
-        >
-          <Icon name="pencil" size={12} />
-        </button>
-        <button
-          type="button"
-          class="act danger"
-          aria-label="Delete chat"
-          title="Delete"
-          onclick={() => void deleteChat(chat.id)}
-        >
-          <Icon name="x" size={12} />
-        </button>
-      </span>
     {/if}
   </li>
 {/snippet}
 
+<svelte:window onpointerdown={(event) => {
+  if (menu && !(event.target as HTMLElement).closest('.ctx-menu')) menu = null
+}} />
+
+{#if menu}
+  <div class="ctx-menu" role="menu" aria-label="Chat actions"
+    style:left="{Math.min(menu.x, window.innerWidth - 180)}px"
+    style:top="{Math.min(menu.y, window.innerHeight - 124)}px">
+    <p class="ctx-title" title={menu.title}>{menu.title}</p>
+    <button type="button" role="menuitem" onclick={() => { startRename(menu!.id, menu!.title); menu = null }}>
+      <Icon name="pencil" size={13} /> Rename
+    </button>
+    <button type="button" role="menuitem" onclick={() => { void exportChat(menu!.id); menu = null }}>
+      <Icon name="download" size={13} /> Export .md
+    </button>
+    <button type="button" role="menuitem" class="danger" onclick={() => { void deleteChat(menu!.id); menu = null }}>
+      <Icon name="trash-2" size={13} /> Delete
+    </button>
+  </div>
+{/if}
+
 <style>
+  .ctx-menu {
+    position: fixed;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    min-width: 160px;
+    padding: var(--sp-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-3);
+    box-shadow: var(--shadow-1);
+    animation: gp-menu-in var(--t-fast) var(--ease-out);
+    transform-origin: top left;
+  }
+  .ctx-title {
+    margin: 0;
+    padding: var(--sp-05) var(--sp-2);
+    overflow: hidden;
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ctx-menu button {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    padding: var(--sp-1) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .ctx-menu button:hover {
+    background: var(--surface-2);
+  }
+  .ctx-menu button.danger {
+    color: var(--err);
+  }
   .head {
     padding: var(--sp-1);
   }
@@ -307,6 +361,21 @@
   .group-head .date {
     margin: 0;
     padding: 0;
+  }
+  .group-toggle {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    cursor: pointer;
+  }
+  .group-toggle :global(.open) {
+    transform: rotate(90deg);
   }
   .project-row {
     position: relative;
@@ -479,8 +548,6 @@
     opacity: 0;
     pointer-events: none;
   }
-  .item:hover .acts,
-  .item:focus-within .acts,
   .project-row:hover .acts,
   .project-row:focus-within .acts {
     opacity: 1;

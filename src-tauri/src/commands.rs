@@ -716,6 +716,20 @@ fn read_text(path: &std::path::Path, declared: FileKind) -> Result<FilePreview> 
 }
 
 #[tauri::command]
+pub fn chat_export(state: State<'_, Arc<AppState>>, chat_id: i64, path: String) -> Result<()> {
+    let db = lock(&state.db)?;
+    let chat = db.chat(chat_id).map_err(|e| e.to_string())?
+        .ok_or_else(|| "chat not found".to_string())?;
+    let messages = db.messages(chat_id).map_err(|e| e.to_string())?;
+    let mut out = format!("# {}\n\n", chat.title);
+    for message in messages {
+        let who = if message.role == "user" { "You" } else { "Diffuse" };
+        out.push_str(&format!("## {who}\n\n{}\n\n", message.content));
+    }
+    std::fs::write(path, out).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn file_preview(
     state: State<'_, Arc<AppState>>,
     project_id: i64,
@@ -943,6 +957,12 @@ mod tests {
             "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
+    }
+
+    #[test]
+    fn auto_title_uses_the_first_question_line() {
+        assert_eq!(auto_title("Where is deployment documented?\nmore"), "Where is deployment documented?");
+        assert_eq!(auto_title("  spaced title  "), "spaced title");
     }
 
     #[test]
