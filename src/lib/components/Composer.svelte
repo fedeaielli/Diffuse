@@ -157,6 +157,10 @@
         {#if pickerOpen}
           <div class="menu" role="dialog" tabindex="-1" aria-label="Choose model"
             onkeydown={(event) => { if (event.key === 'Escape') pickerOpen = false }}>
+            <div class="menu-current">
+              <p class="hint">Current model</p>
+              <span class="current-name" title={currentModel}>{currentModel}</span>
+            </div>
             <div class="menu-head">
               <label class="filter">
                 <Icon name="search" size={13} />
@@ -168,11 +172,6 @@
                 <Icon name="refresh-cw" size={14} />
               </button>
             </div>
-            <form class="custom-model" onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
-              <input bind:this={modelInput} bind:value={draftModel} aria-label="Model id"
-                placeholder="or paste a model id" spellcheck="false" />
-              <button type="submit" class="mini">Use</button>
-            </form>
             <div class="model-list">
               {#each filteredModels as model (model)}
                 <button type="button" class="item" class:current={model === currentModel}
@@ -182,11 +181,19 @@
                 <p class="hint">{models.length ? 'No model matches.' : 'The provider returned no models.'}</p>
               {/if}
             </div>
-            {#if chatModel(chat)}
-              <button type="button" class="item reset" onclick={() => chooseModel(null)}>
-                Provider default ({settings.value.provider.model || 'none'})
-              </button>
-            {/if}
+            <div class="menu-custom">
+              <p class="hint">Other model</p>
+              <form class="custom-model" onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
+                <input bind:this={modelInput} bind:value={draftModel} aria-label="Model id"
+                  placeholder="or paste a model id" spellcheck="false" />
+                <button type="submit" class="mini">Use</button>
+              </form>
+              {#if chatModel(chat)}
+                <button type="button" class="item reset" onclick={() => chooseModel(null)}>
+                  Provider default ({settings.value.provider.model || 'none'})
+                </button>
+              {/if}
+            </div>
           </div>
         {/if}
       </div>
@@ -372,6 +379,23 @@
     box-shadow: var(--shadow-1);
     animation: gp-menu-in var(--t-fast) var(--ease-out);
     transform-origin: bottom right;
+  }
+  .menu-current {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-05);
+    padding: var(--sp-05) var(--sp-2) var(--sp-1);
+    border-bottom: 1px solid var(--divider);
+  }
+  .current-name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: var(--fs-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .menu-custom {
+    border-top: 1px solid var(--divider);
   }
   .menu-head {
     display: flex;

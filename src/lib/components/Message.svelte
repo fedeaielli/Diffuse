@@ -102,9 +102,8 @@
   <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
   {#if !isUser && (message.reasoning || streaming)}
     <details class="reasoning" bind:open={reasoningOpen}>
-      <summary>
+      <summary aria-label="Reasoning" title="Reasoning">
         <Icon name={reasoningOpen ? 'chevron-down' : 'chevron-right'} size={13} />
-        <span>Reasoning</span>
       </summary>
       <p>{message.reasoning || 'Waiting for reasoning…'}</p>
     </details>
