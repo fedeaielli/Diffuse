@@ -40,6 +40,19 @@ fn system_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+/// A file picked through the native dialog. Unlike project-relative paths it
+/// is trusted as user intent, but canonicalized and kept out of system dirs.
+pub fn checked_file(path: &Path) -> Result<PathBuf> {
+    let file = path.canonicalize()?;
+    if !file.is_file() {
+        return Err(Error::Message("not a file".into()));
+    }
+    if system_dirs().iter().any(|dir| file.starts_with(dir)) {
+        return Err(Error::UnsafeRoot(file));
+    }
+    Ok(file)
+}
+
 /// Where the pinned ONNX weights live. XDG on Linux, LocalAppData on Windows,
 /// so a user-writable cache survives app updates.
 pub fn models_dir() -> PathBuf {
@@ -94,6 +107,15 @@ mod tests {
         std::fs::write(dir.path().join("secret.txt"), "no").unwrap();
         symlink(dir.path().join("secret.txt"), root.join("link.txt")).unwrap();
         assert!(resolve_in_root(&root.canonicalize().unwrap(), "link.txt").is_err());
+    }
+
+    #[test]
+    fn checked_file_accepts_a_document_and_refuses_a_system_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let note = dir.path().join("note.md");
+        std::fs::write(&note, "hi").unwrap();
+        assert_eq!(checked_file(&note).unwrap(), note.canonicalize().unwrap());
+        assert!(checked_file(std::path::Path::new("/etc/passwd")).is_err());
     }
 
     #[test]

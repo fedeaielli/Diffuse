@@ -81,9 +81,8 @@
     if (pickerOpen && !picker?.contains(event.target as Node)) pickerOpen = false
   }
 
-  // shortcut: the file must already live in a registered project; reading an
-  // arbitrary path would bypass the validated roots. Upgrade with a dedicated
-  // attachment store if files outside projects ever need to be cited.
+  // shortcut: the picked file is pasted as text, never indexed or cited.
+  // Upgrade with a temporary attachment store when it should become a source.
   async function attachFile() {
     const path = await open({
       multiple: false,

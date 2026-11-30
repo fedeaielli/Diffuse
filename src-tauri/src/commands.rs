@@ -11,7 +11,7 @@ use diffuse_core::parse::{self, parse, Parsed};
 use diffuse_core::embed::{ensure_model, sha256_file, E5_MODEL_FILE, E5_ONNX_SHA};
 use diffuse_core::keyring;
 use diffuse_core::model::{Chat, NewMessage, StoredMessage};
-use diffuse_core::paths::{checked_root, models_dir, resolve_in_root};
+use diffuse_core::paths::{checked_file, checked_root, models_dir, resolve_in_root};
 use diffuse_core::walk::WalkOptions;
 use diffuse_core::settings::AppConfig;
 use tauri::ipc::Channel;
@@ -637,8 +637,7 @@ pub struct FilePreview {
     truncated: bool,
 }
 
-fn read_text(state: &AppState, project_id: i64, rel_path: &str) -> Result<FilePreview> {
-    let (path, kind) = resolved(state, project_id, rel_path)?;
+fn read_text(path: &std::path::Path, kind: FileKind) -> Result<FilePreview> {
     let parsed = if kind == FileKind::Pdf {
         parse::pdf::parse_pdf_limited(&path, Some(PREVIEW_LIMIT))
     } else {
@@ -681,31 +680,18 @@ pub fn file_preview(
     project_id: i64,
     rel_path: String,
 ) -> Result<FilePreview> {
-    read_text(&state, project_id, &rel_path)
+    let (path, kind) = resolved(&state, project_id, &rel_path)?;
+    read_text(&path, kind)
 }
 
-fn relative_in_project(root: &std::path::Path, picked: &std::path::Path) -> Option<String> {
-    picked.strip_prefix(root).ok().map(|rel| rel.to_string_lossy().into_owned())
-}
-
-/// Attach a picked file only when it resolves inside a registered project.
+/// A native dialog returns a path the user chose; it still gets canonicalized
+/// and kept out of system directories, but it need not belong to a project.
 #[tauri::command]
-pub fn file_attach(state: State<'_, Arc<AppState>>, path: String) -> Result<FilePreview> {
-    let picked = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
-    if !picked.is_file() {
-        return Err("Not a file".into());
-    }
-    let projects = lock(&state.db)?.projects().map_err(|e| e.to_string())?;
-    for project in projects {
-        let root = match checked_root(std::path::Path::new(&project.path)) {
-            Ok(root) => root,
-            Err(_) => continue, // a project whose folder moved cannot own a file
-        };
-        if let Some(rel) = relative_in_project(&root, &picked) {
-            return read_text(&state, project.id, &rel);
-        }
-    }
-    Err("Add the folder as a project before attaching a file from it".into())
+pub fn file_attach(_state: State<'_, Arc<AppState>>, path: String) -> Result<FilePreview> {
+    // shortcut: picked files are read but never indexed or cited; add a
+    // temporary attachment store when they should become sources.
+    let picked = checked_file(std::path::Path::new(&path)).map_err(|e| e.to_string())?;
+    read_text(&picked, FileKind::from_path(&picked.to_string_lossy()))
 }
 
 #[tauri::command]
@@ -916,16 +902,6 @@ mod tests {
             "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
-    }
-
-    #[test]
-    fn attachments_only_resolve_inside_the_project_root() {
-        let root = std::path::Path::new("/home/fede/project");
-        assert_eq!(
-            relative_in_project(root, &root.join("docs/note.md")).as_deref(),
-            Some("docs/note.md")
-        );
-        assert!(relative_in_project(root, std::path::Path::new("/home/fede/elsewhere.md")).is_none());
     }
 
     #[test]
