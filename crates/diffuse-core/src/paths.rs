@@ -47,10 +47,21 @@ pub fn checked_file(path: &Path) -> Result<PathBuf> {
     if !file.is_file() {
         return Err(Error::Message("not a file".into()));
     }
-    if system_dirs().iter().any(|dir| file.starts_with(dir)) {
+    if system_file_dirs().iter().any(|dir| file.starts_with(dir)) {
         return Err(Error::UnsafeRoot(file));
     }
     Ok(file)
+}
+
+/// The home folder is a valid place for documents; only the OS's own tree is
+/// off limits for files picked by the user.
+fn system_file_dirs() -> Vec<PathBuf> {
+    let mut dirs = system_dirs();
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home = PathBuf::from(home);
+        dirs.retain(|dir| dir != &home && home.parent() != Some(dir.as_path()));
+    }
+    dirs
 }
 
 /// Where the pinned ONNX weights live. XDG on Linux, LocalAppData on Windows,
@@ -116,6 +127,15 @@ mod tests {
         std::fs::write(&note, "hi").unwrap();
         assert_eq!(checked_file(&note).unwrap(), note.canonicalize().unwrap());
         assert!(checked_file(std::path::Path::new("/etc/passwd")).is_err());
+    }
+
+    #[test]
+    fn home_is_not_a_banned_directory_for_picked_files() {
+        if let Some(home) = std::env::var_os("HOME") {
+            let home = PathBuf::from(home);
+            assert!(!system_file_dirs().contains(&home));
+            assert!(!system_file_dirs().contains(&home.parent().unwrap().to_path_buf()));
+        }
     }
 
     #[test]
