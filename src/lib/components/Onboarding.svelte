@@ -87,7 +87,7 @@
     background: var(--surface-1);
     box-shadow: var(--shadow-2);
     transform: translate(-50%, -50%);
-    animation: gp-panel-in var(--t-base) var(--ease-spring);
+    animation: gp-panel-in var(--t-base) var(--ease-out);
   }
   header {
     padding: var(--sp-4) var(--sp-4) 0;
@@ -101,8 +101,6 @@
     color: var(--accent-fg);
     font-size: var(--fs-xs);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .scroll {
     flex: 1;

@@ -38,7 +38,7 @@
         {citation.validated ? 'Validated citation' : 'Retrieved source'}
       </span>
       <button type="button" class="icon-btn" aria-label="Close preview" onclick={closePreview}>
-        <Icon name="x" size={14} />
+        <Icon name="x" size={16} />
       </button>
     </header>
     <h2>{citation.project}</h2>

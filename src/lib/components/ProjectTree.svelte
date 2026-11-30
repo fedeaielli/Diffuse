@@ -92,10 +92,10 @@
       >
         {#if row.node.dir}
           <span class="chevron" class:closed={collapsed.includes(row.node.path)} aria-hidden="true">
-            <Icon name="chevron-right" size={12} />
+            <Icon name="chevron-right" size={16} />
           </span>
         {/if}
-        <Icon name={row.node.dir ? 'folder' : 'file-text'} size={14} />
+        <Icon name={row.node.dir ? 'folder' : 'file-text'} size={16} />
         <span class="name">{row.node.name}</span>
         {#if !row.node.dir}
           <span

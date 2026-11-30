@@ -82,7 +82,7 @@
     border-radius: var(--r-overlay);
     background: var(--surface-1);
     box-shadow: var(--shadow-2);
-    animation: gp-panel-in var(--t-spring) var(--ease-spring);
+    animation: gp-panel-in var(--t-base) var(--ease-out);
   }
   .head {
     display: flex;
@@ -100,7 +100,7 @@
     background: var(--surface-2);
     color: var(--accent-fg);
     font-size: var(--fs-sm);
-    font-weight: 700;
+    font-weight: 500;
     line-height: 1;
   }
   .dialog.warning .icon {
@@ -116,7 +116,7 @@
     margin: 0;
     color: var(--text);
     font-size: var(--fs-md);
-    font-weight: 600;
+    font-weight: 500;
   }
   p {
     margin: var(--sp-25) 0 var(--sp-4);

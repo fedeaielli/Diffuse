@@ -131,7 +131,7 @@
           aria-label="Dismiss notification"
           onclick={() => dismissToast(toast.id)}
         >
-          <Icon name="x" size={14} />
+          <Icon name="x" size={16} />
         </button>
       </div>
     </div>
@@ -195,7 +195,7 @@
     gap: var(--sp-1);
   }
   .title {
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.35;
   }
   .title + .message {

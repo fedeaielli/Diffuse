@@ -179,8 +179,6 @@
     color: var(--accent-fg);
     font-size: var(--fs-xs);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .row {
     display: flex;

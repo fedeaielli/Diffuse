@@ -308,7 +308,7 @@
     border-radius: var(--r-overlay);
     background: var(--surface-1);
     box-shadow: var(--shadow-2);
-    animation: gp-panel-in var(--t-spring) var(--ease-spring);
+    animation: gp-panel-in var(--t-base) var(--ease-out);
   }
   header {
     display: flex;
@@ -322,7 +322,7 @@
     margin: 0;
     color: var(--text);
     font-size: var(--fs-lg);
-    font-weight: 600;
+    font-weight: 500;
   }
   .close {
     width: 28px;
@@ -436,8 +436,6 @@
     color: var(--accent-fg);
     font-size: var(--fs-sm);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .section + .section {
     padding-top: var(--sp-3);
@@ -529,7 +527,7 @@
     flex: 0 0 auto;
     flex-direction: column;
     justify-content: center;
-    gap: 3px;
+    gap: var(--sp-05);
     width: 56px;
     height: 36px;
     padding: 0 var(--sp-2);

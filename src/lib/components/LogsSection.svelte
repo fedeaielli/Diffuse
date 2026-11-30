@@ -131,8 +131,6 @@
     color: var(--accent-fg);
     font-size: var(--fs-sm);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .section + .section {
     padding-top: var(--sp-3);

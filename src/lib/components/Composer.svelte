@@ -122,11 +122,11 @@
       <div class="attachments">
         {#each attachments as file, index (file.path)}
           <span class="chip" title={file.path}>
-            <Icon name="file-text" size={12} />
+            <Icon name="file-text" size={16} />
             <span class="name">{file.name}</span>
             <button type="button" aria-label="Remove {file.name}"
               onclick={() => { attachments = attachments.filter((_, i) => i !== index) }}>
-              <Icon name="x" size={11} />
+              <Icon name="x" size={16} />
             </button>
           </span>
         {/each}
@@ -152,7 +152,7 @@
           aria-expanded={pickerOpen}
           onclick={() => void togglePicker()}>
           <span>{currentModel}</span>
-          <Icon name="chevron-down" size={13} class={pickerOpen ? 'up' : ''} />
+          <Icon name="chevron-down" size={16} class={pickerOpen ? 'up' : ''} />
         </button>
         {#if pickerOpen}
           <div class="menu" role="dialog" tabindex="-1" aria-label="Choose model"
@@ -163,13 +163,13 @@
             </div>
             <div class="menu-head">
               <label class="filter">
-                <Icon name="search" size={13} />
+                <Icon name="search" size={16} />
                 <input bind:value={modelQuery} aria-label="Filter models" placeholder="Filter models"
                   spellcheck="false" />
               </label>
               <button type="button" class="icon-btn" aria-label="Refresh models" title="Refresh models"
                 onclick={() => void loadModels()}>
-                <Icon name="refresh-cw" size={14} />
+                <Icon name="refresh-cw" size={16} />
               </button>
             </div>
             <div class="model-list">
@@ -185,7 +185,7 @@
               <p class="hint">Other model</p>
               <form class="custom-model" onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
                 <input bind:this={modelInput} bind:value={draftModel} aria-label="Model id"
-                  placeholder="or paste a model id" spellcheck="false" />
+                  placeholder="Model id" spellcheck="false" />
                 <button type="submit" class="mini">Use</button>
               </form>
               {#if chatModel(chat)}
@@ -201,19 +201,19 @@
         <button type="button" class="send stop" aria-label={stopping ? 'Stopping…' : 'Stop'}
           title={stopping ? 'Stopping…' : 'Stop'} disabled={stopping}
           onclick={() => void stopStreaming(streamingId!)}>
-          <Icon name={stopping ? 'refresh-cw' : 'circle-x'} size={18} class={stopping ? 'spin' : ''} />
+          <Icon name={stopping ? 'refresh-cw' : 'circle-x'} size={16} class={stopping ? 'spin' : ''} />
         </button>
       {:else}
         <button type="button" class="send" aria-label="Send" title="Send" disabled={!text.trim()}
           onclick={submit}>
-          <Icon name="send" size={18} />
+          <Icon name="send" size={16} />
         </button>
       {/if}
     </div>
   </div>
   {#if chats.messages.length === 0 && suggestions.length}
     <div class="tips">
-      <p class="group"><Icon name="sparkles" size={12} /> Suggested</p>
+      <p class="group"><Icon name="sparkles" size={16} /> Suggested</p>
       {#each suggestions as suggestion (suggestion)}
         <button type="button" onclick={() => { text = suggestion; box?.focus() }}>
           {suggestion}

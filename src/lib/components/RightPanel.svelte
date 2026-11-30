@@ -226,9 +226,7 @@
   .fold summary {
     color: var(--muted);
     font-size: var(--fs-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 500;
     cursor: pointer;
   }
   .fold summary:hover {
@@ -243,9 +241,7 @@
     margin: 0 0 var(--sp-2);
     color: var(--muted);
     font-size: var(--fs-xs);
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font-weight: 500;
   }
   .note {
     margin: 0;

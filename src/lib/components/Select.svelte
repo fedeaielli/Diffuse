@@ -169,7 +169,7 @@
     onkeydown={onKeydown}
   >
     <span class="value">{options[current]?.label ?? options[0]?.label ?? ''}</span>
-    <Icon name="chevron-down" size={12} />
+    <Icon name="chevron-down" size={16} />
   </button>
 
   <div class="layer" popover="manual" use:portal bind:this={layerEl}>

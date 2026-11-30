@@ -70,7 +70,7 @@
     <header class="head">
       <span class="path">{target.relPath}</span>
       <button type="button" class="icon-btn" aria-label="Close preview" onclick={closeFilePreview}>
-        <Icon name="x" size={14} />
+        <Icon name="x" size={16} />
       </button>
     </header>
 

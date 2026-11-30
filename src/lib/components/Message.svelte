@@ -103,7 +103,7 @@
   {#if !isUser && (message.reasoning || streaming)}
     <details class="reasoning" bind:open={reasoningOpen}>
       <summary aria-label="Reasoning" title="Reasoning">
-        <Icon name={reasoningOpen ? 'chevron-down' : 'chevron-right'} size={13} />
+        <Icon name={reasoningOpen ? 'chevron-down' : 'chevron-right'} size={16} />
       </summary>
       <p>{message.reasoning || 'Waiting for reasoning…'}</p>
     </details>
@@ -145,15 +145,15 @@
   {#if !streaming && message.id > 0}
     <div class="actions">
       <button type="button" class="icon-btn" aria-label="Copy message" title="Copy" onclick={() => void copy()}>
-        <Icon name="copy" size={14} />
+        <Icon name="copy" size={16} />
       </button>
       {#if canRegenerate}
         <button type="button" class="icon-btn" aria-label="Regenerate answer" title="Regenerate" onclick={() => void regenerate()}>
-          <Icon name="rotate-ccw" size={14} />
+          <Icon name="rotate-ccw" size={16} />
         </button>
       {/if}
       <button type="button" class="icon-btn" aria-label="Delete message" title="Delete" onclick={() => void deleteMessage(message.id)}>
-        <Icon name="trash-2" size={14} />
+        <Icon name="trash-2" size={16} />
       </button>
       {#if duration}
         <span class="meta" dir="auto">{duration}{#if tps} · {tps} t/s{/if}</span>
@@ -180,8 +180,6 @@
   .who {
     color: var(--muted);
     font-size: var(--fs-xs);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
   .content {
     box-sizing: border-box;
@@ -338,7 +336,7 @@
   .md :global(h3) {
     margin: var(--sp-3) 0 var(--sp-1);
     font-size: var(--fs-md);
-    font-weight: 600;
+    font-weight: 500;
   }
   .md :global(ul),
   .md :global(ol) {

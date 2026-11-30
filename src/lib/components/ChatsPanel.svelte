@@ -100,7 +100,7 @@
   <div class="group-head">
     <button type="button" class="group-toggle" aria-expanded={settings.value.ui.projectsOpen}
       onclick={toggleProjects}>
-      <Icon name="chevron-right" size={12} class={settings.value.ui.projectsOpen ? 'open' : ''} />
+      <Icon name="chevron-right" size={16} class={settings.value.ui.projectsOpen ? 'open' : ''} />
       <span class="date group">Projects</span>
       <span class="count">{projects.items.length}</span>
     </button>
@@ -112,13 +112,13 @@
       title="Add project"
       onclick={() => void addProject()}
     >
-      <Icon name="plus" size={12} />
+      <Icon name="plus" size={16} />
     </button>
   </div>
 
   {#if settings.value.ui.projectsOpen}
     {#if projects.items.length === 0}
-      <p class="note">No projects yet. Add a folder to index its files.</p>
+      <p class="note">No projects yet — add a folder to index its files</p>
     {:else}
       <ul class="tree">
         {#each projects.items as project (project.id)}
@@ -133,9 +133,9 @@
                 onclick={() => toggleProject(project.id)}
               >
                 <span class="chevron" class:closed={!expanded(project.id)} aria-hidden="true">
-                  <Icon name="chevron-right" size={12} />
+                  <Icon name="chevron-right" size={16} />
                 </span>
-                <Icon name="folder" size={14} />
+                <Icon name="folder" size={16} />
                 <span class="name">{project.name}</span>
                 <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
                 <span class="count">{chatsHere.length}</span>
@@ -149,7 +149,7 @@
                   disabled={busy}
                   onclick={() => void startIndex(project.id)}
                 >
-                  <Icon name="refresh-cw" size={12} />
+                  <Icon name="refresh-cw" size={16} />
                 </button>
                 <button
                   type="button"
@@ -158,7 +158,7 @@
                   title="Remove"
                   onclick={() => void removeProject(project.id)}
                 >
-                  <Icon name="x" size={12} />
+                  <Icon name="x" size={16} />
                 </button>
               </span>
             </div>
@@ -169,7 +169,7 @@
                 {/each}
                 <li>
                   <button type="button" class="row add" onclick={() => void createChat(project.id)}>
-                    <Icon name="plus" size={12} />
+                    <Icon name="plus" size={16} />
                     <span class="name">New chat</span>
                   </button>
                 </li>
@@ -186,7 +186,7 @@
   <p class="date">Chats</p>
   <div class="head">
     <label class="search">
-      <Icon name="search" size={13} />
+      <Icon name="search" size={16} />
       <input bind:value={query} aria-label="Search chats" placeholder="Search chats" spellcheck="false" />
     </label>
   </div>
@@ -255,13 +255,13 @@
     style:top="{Math.min(menu.y, window.innerHeight - 124)}px">
     <p class="ctx-title" title={menu.title}>{menu.title}</p>
     <button type="button" role="menuitem" onclick={() => { startRename(menu!.id, menu!.title); menu = null }}>
-      <Icon name="pencil" size={13} /> Rename
+      <Icon name="pencil" size={16} /> Rename
     </button>
     <button type="button" role="menuitem" onclick={() => { void exportChat(menu!.id); menu = null }}>
-      <Icon name="download" size={13} /> Export .md
+      <Icon name="download" size={16} /> Export .md
     </button>
     <button type="button" role="menuitem" class="danger" onclick={() => { void deleteChat(menu!.id); menu = null }}>
-      <Icon name="trash-2" size={13} /> Delete
+      <Icon name="trash-2" size={16} /> Delete
     </button>
   </div>
 {/if}
@@ -445,13 +445,10 @@
     color: var(--muted);
     font-size: var(--fs-2xs);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .date.sub {
     margin-top: var(--sp-2);
     font-size: var(--fs-xs);
-    letter-spacing: 0;
     text-transform: none;
   }
   .note {
