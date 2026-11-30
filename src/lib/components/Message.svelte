@@ -30,12 +30,21 @@
   let body = $state<HTMLDivElement | null>(null)
   let reasoningOpen = $state(false)
   const phase = $derived(
-    chats.phase === 'thinking' || chats.phase === 'searching' || chats.phase === 'processing'
+    chats.phase === 'thinking' ||
+    chats.phase === 'searching' ||
+    chats.phase === 'processing' ||
+    chats.phase === 'writing'
       ? chats.phase
       : null,
   )
   const phaseText = $derived(
-    phase === 'searching' ? 'Searching sources…' : phase === 'processing' ? 'Processing…' : 'Thinking…',
+    phase === 'searching'
+      ? 'Searching sources…'
+      : phase === 'processing'
+        ? 'Processing…'
+        : phase === 'writing'
+          ? 'Writing answer…'
+          : 'Thinking…',
   )
 
   async function copy() {
@@ -91,28 +100,31 @@
 
 <article class="message" class:user={isUser}>
   <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
-  {#if message.reasoning && !isUser}
+  {#if !isUser && (message.reasoning || streaming)}
     <details class="reasoning" bind:open={reasoningOpen}>
       <summary>
         <Icon name={reasoningOpen ? 'chevron-down' : 'chevron-right'} size={13} />
         <span>Reasoning</span>
       </summary>
-      <p>{message.reasoning}</p>
+      <p>{message.reasoning || 'Waiting for reasoning…'}</p>
     </details>
   {/if}
   {#if isUser}
     <div class="content plain">{message.content}</div>
   {:else}
-    <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized above -->
-    <div class="content md" bind:this={body}>
-      {#if streaming && phase}
-        <span class="pending">
-          <ThinkingOrb {phase} size={20} dark={ui.theme !== 'vs'} />
-          <span class="phase">{phaseText}</span>
-        </span>
-      {/if}
-      {@html html}{#if streaming && message.content}<span class="caret" aria-hidden="true"></span>{/if}
-    </div>
+    {#if streaming && phase}
+      <button type="button" class="pending" aria-expanded={reasoningOpen}
+        aria-label="Toggle reasoning" onclick={() => { reasoningOpen = !reasoningOpen }}>
+        <ThinkingOrb {phase} size={20} dark={ui.theme !== 'vs'} />
+        <span class="phase">{phaseText}</span>
+      </button>
+    {/if}
+    {#if message.content}
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized above -->
+      <div class="content md" bind:this={body}>
+        {@html html}{#if streaming}<span class="caret" aria-hidden="true"></span>{/if}
+      </div>
+    {/if}
   {/if}
   {#if message.error}
     <p class="error" role="alert">{message.error}</p>
@@ -223,8 +235,13 @@
     align-items: center;
     gap: var(--sp-2);
     max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
     vertical-align: middle;
     white-space: nowrap;
+    cursor: pointer;
   }
   .phase {
     min-width: 0;

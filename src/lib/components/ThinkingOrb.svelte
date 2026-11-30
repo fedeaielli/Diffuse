@@ -8,7 +8,7 @@
     size = 64,
     dark = true,
   }: {
-    phase?: 'thinking' | 'searching' | 'processing'
+    phase?: 'thinking' | 'searching' | 'processing' | 'writing'
     size?: 20 | 64
     dark?: boolean
   } = $props()
