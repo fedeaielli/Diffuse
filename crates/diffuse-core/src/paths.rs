@@ -28,7 +28,11 @@ fn system_dirs() -> Vec<PathBuf> {
     .map(PathBuf::from)
     .collect();
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        dirs.push(PathBuf::from(home));
+        let home = PathBuf::from(home);
+        if let Some(parent) = home.parent() {
+            dirs.push(parent.to_path_buf());
+        }
+        dirs.push(home);
     }
     if let Some(windows) = std::env::var_os("SystemRoot") {
         dirs.push(PathBuf::from(windows));
@@ -93,11 +97,14 @@ mod tests {
     }
 
     #[test]
-    fn rejects_home_as_root() {
+    fn rejects_home_and_its_parent_as_root() {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
         if let Some(home) = home {
             let home = PathBuf::from(home).canonicalize().unwrap();
             assert!(checked_root(&home).is_err());
+            if let Some(parent) = home.parent() {
+                assert!(checked_root(parent).is_err());
+            }
         }
     }
 }
