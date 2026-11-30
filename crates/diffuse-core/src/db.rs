@@ -275,7 +275,9 @@ impl Db {
     /// Removes every project, chat and cached vector. Settings and the model
     /// weights live outside the DB and survive.
     pub fn reset_data(&mut self) -> Result<()> {
-        self.conn.execute_batch("DELETE FROM projects; DELETE FROM chats; DELETE FROM meta;")?;
+        self.conn.execute_batch(
+            "BEGIN; DELETE FROM projects; DELETE FROM chats; DELETE FROM meta; COMMIT;",
+        )?;
         self.vector_cache.borrow_mut().clear();
         Ok(())
     }
