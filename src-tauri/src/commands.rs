@@ -67,7 +67,7 @@ fn validate_base_url(url: &str, allow_private: bool) -> Result<()> {
     if host.is_empty() {
         return Err("Base URL has no host".into());
     }
-    let loopback = matches!(host, "localhost" | "127.0.0.1" | "[::1]");
+    let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1");
     if url.starts_with("http://") && !loopback && !(allow_private && is_private_ipv4(host)) {
         return Err(
             "http is only allowed for a local provider; enable the LAN switch or use https".into(),
@@ -801,6 +801,7 @@ mod tests {
     fn private_http_requires_the_switch() {
         assert!(validate_base_url("http://127.0.0.1:11434/v1", false).is_ok());
         assert!(validate_base_url("http://localhost:8080/v1", false).is_ok());
+        assert!(validate_base_url("http://[::1]:11434/v1", false).is_ok());
         assert!(validate_base_url("https://api.example.com/v1", false).is_ok());
         assert!(validate_base_url("http://192.168.1.13:8889/v1", false).is_err());
         assert!(validate_base_url("http://192.168.1.13:8889/v1", true).is_ok());
