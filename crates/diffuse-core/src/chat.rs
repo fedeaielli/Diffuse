@@ -1183,4 +1183,14 @@ mod tests {
         assert!(kept.len() <= 4);
         assert!(used <= 1024 - 64);
     }
+
+    #[test]
+    fn a_pre_set_cancel_stops_the_sse_reader_before_any_delta() {
+        let cancel = AtomicBool::new(true);
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"hidden\"}}]}\n\n";
+        let mut events = 0;
+        let outcome = read_sse(std::io::Cursor::new(sse), &cancel, |_| events += 1).unwrap();
+        assert!(outcome.stopped);
+        assert_eq!(events, 0);
+    }
 }

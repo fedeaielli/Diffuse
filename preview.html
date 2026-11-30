@@ -29,6 +29,7 @@
     <script type="module">
       import { DEFAULT_CONFIG } from '/src/lib/utils/config.ts'
       import { ui } from '/src/lib/stores/ui.svelte'
+      import { chats } from '/src/lib/stores/chats.svelte'
 
       const params = new URLSearchParams(location.search)
       const mode = params.get('data') || 'demo'
@@ -39,6 +40,10 @@
       const screen = params.get('screen')
       if (screen) { ui.settingsOpen = true; ui.settingsTab = screen }
       if (params.get('view') === 'files') { ui.activeView = 'files'; ui.modelsOpen = false }
+      if (params.get('stream') === '1') {
+        chats.streamingIds = [1]
+        if (params.get('stopping') === '1') chats.stoppingIds = [1]
+      }
       if (params.get('focus') === '1' || params.get('attach') === '1') {
         void (async () => {
           await new Promise((resolve) => setTimeout(resolve, 300))

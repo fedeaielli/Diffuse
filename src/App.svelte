@@ -170,7 +170,7 @@
     }
     if (e.key === 'Escape' && chats.streamingIds.length > 0 && !ui.settingsOpen && !ui.commandOpen) {
       e.preventDefault()
-      void stopStreaming()
+      void stopStreaming(chats.streamingIds[0])
       return
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && ['1', '2', '3'].includes(e.key)) {

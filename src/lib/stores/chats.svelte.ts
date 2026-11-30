@@ -72,6 +72,7 @@ export const chats = $state({
   sources: [] as Source[],
   citations: [] as Citation[],
   streamingIds: [] as number[],
+  stoppingIds: [] as number[],
   partials: {} as Record<number, ChatMessage>,
   degraded: false,
   error: '',
@@ -117,6 +118,7 @@ export function clearChats() {
   chats.sources = []
   chats.citations = []
   chats.streamingIds = []
+  chats.stoppingIds = []
   chats.partials = {}
   chats.error = ''
   chats.degraded = false
@@ -343,6 +345,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
 
 async function finish(chatId: number) {
   chats.streamingIds = chats.streamingIds.filter((id) => id !== chatId)
+  chats.stoppingIds = chats.stoppingIds.filter((id) => id !== chatId)
   delete chats.partials[chatId]
   if (chats.activeId === chatId) await loadMessages(chatId)
   await loadChats()
@@ -380,11 +383,16 @@ export async function regenerate() {
   await run(chat.id, 'chat_regenerate')
 }
 
-export async function stopStreaming() {
-  const chat = getActiveChat()
-  if (!chat) return
+export function isStopping(chatId: number): boolean {
+  return chats.stoppingIds.includes(chatId)
+}
+
+/// Stop the chat that is actually streaming, even after switching chats.
+export async function stopStreaming(chatId: number) {
+  if (!isStreaming(chatId) || isStopping(chatId)) return
+  chats.stoppingIds.push(chatId)
   try {
-    await invoke('chat_stop', { chatId: chat.id })
+    await invoke('chat_stop', { chatId })
   } catch (error) {
     pushToast(`Could not stop: ${String(error)}`, 'error', 'app')
   }

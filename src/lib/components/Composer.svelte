@@ -8,7 +8,7 @@
     chats,
     chatModel,
     getActiveChat,
-    isStreaming,
+    isStopping,
     sendQuestion,
     setChatModel,
     stopStreaming,
@@ -26,7 +26,9 @@
   let models = $state<string[]>([])
   let draftModel = $state('')
 
-  const streaming = $derived(chats.activeId !== null && isStreaming(chats.activeId))
+  const streamingId = $derived(chats.streamingIds[0] ?? null)
+  const stopping = $derived(streamingId !== null && isStopping(streamingId))
+  const streaming = $derived(streamingId !== null)
   const chat = $derived(getActiveChat())
   const currentModel = $derived(chatModel(chat) ?? (settings.value.provider.model || 'No model'))
 
@@ -153,9 +155,10 @@
         {/if}
       </div>
       {#if streaming}
-        <button type="button" class="send stop" aria-label="Stop" title="Stop"
-          onclick={() => void stopStreaming()}>
-          <Icon name="circle-x" size={18} />
+        <button type="button" class="send stop" aria-label={stopping ? 'Stopping…' : 'Stop'}
+          title={stopping ? 'Stopping…' : 'Stop'} disabled={stopping}
+          onclick={() => void stopStreaming(streamingId!)}>
+          <Icon name={stopping ? 'refresh-cw' : 'circle-x'} size={18} class={stopping ? 'spin' : ''} />
         </button>
       {:else}
         <button type="button" class="send" aria-label="Send" title="Send" disabled={!text.trim()}
