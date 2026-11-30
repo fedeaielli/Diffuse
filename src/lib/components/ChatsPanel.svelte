@@ -95,24 +95,11 @@
   }
 </script>
 
-<section class="projects">
-  <p class="date group">Workspace</p>
-  <div class="project-toggle">
+<section class="projects group">
+  <div class="group-head">
+    <p class="date group">Projects <span class="count">{projects.items.length}</span></p>
     <button
       bind:this={projectsRow}
-      type="button"
-      class="folder"
-      aria-expanded={settings.value.ui.projectsOpen}
-      onclick={toggleProjects}
-    >
-      <span class="chevron" class:closed={!settings.value.ui.projectsOpen} aria-hidden="true">
-        <Icon name="chevron-right" size={12} />
-      </span>
-      <FileIcon name="projects" dir size={14} />
-      <span class="name">Projects</span>
-      <span class="count">{projects.items.length}</span>
-    </button>
-    <button
       type="button"
       class="act"
       aria-label="Add project"
@@ -189,7 +176,7 @@
   {/if}
 </section>
 
-<section class="globals">
+<section class="globals group">
   <p class="date">Chats</p>
   <div class="head">
     <label class="search">
@@ -304,11 +291,23 @@
   .search input::placeholder {
     color: var(--muted);
   }
-  .projects {
-    padding-bottom: var(--sp-1);
-    border-bottom: 1px solid var(--divider);
+  .group {
+    margin: var(--sp-1);
+    padding: var(--sp-1);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
   }
-  .project-toggle,
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--sp-1);
+    padding: 0 var(--sp-1);
+  }
+  .group-head .date {
+    margin: 0;
+    padding: 0;
+  }
   .project-row {
     position: relative;
     display: flex;
@@ -317,7 +316,6 @@
     padding-right: var(--sp-1);
     border-radius: var(--r-sm);
   }
-  .project-toggle:hover,
   .project-row:hover,
   .project-row:focus-within {
     background: var(--surface-2);

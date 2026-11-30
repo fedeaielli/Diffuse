@@ -1,36 +1,10 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { ui, selectView, openSettings } from '../stores/ui.svelte'
+  import { openSettings } from '../stores/ui.svelte'
   import { tip } from '../utils/tooltip'
 </script>
 
-<nav class="rail" class:separated={ui.sidebarOpen} aria-label="Primary">
-  <button
-    type="button"
-    class="item"
-    class:active={ui.activeView === 'chats'}
-    class:open={ui.sidebarOpen}
-    use:tip={'Chats'}
-    aria-label="Chats"
-    aria-pressed={ui.activeView === 'chats' && ui.sidebarOpen}
-    onclick={() => selectView('chats')}
-  >
-    <Icon name="messages-square" size={20} />
-  </button>
-
-  <button
-    type="button"
-    class="item"
-    class:active={ui.activeView === 'files'}
-    class:open={ui.sidebarOpen}
-    use:tip={'Files'}
-    aria-label="Files"
-    aria-pressed={ui.activeView === 'files' && ui.sidebarOpen}
-    onclick={() => selectView('files')}
-  >
-    <Icon name="file-text" size={20} />
-  </button>
-
+<nav class="rail" aria-label="Primary">
   <div class="spacer"></div>
 
   <button
@@ -65,9 +39,6 @@
     box-sizing: border-box;
     background: var(--surface-1);
   }
-  .rail.separated {
-    border-right: 1px solid var(--border);
-  }
   .item {
     position: relative;
     display: flex;
@@ -79,14 +50,6 @@
     color: var(--muted);
   }
   .item:hover {
-    color: var(--text);
-  }
-  .item.active {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-    color: var(--accent-fg);
-  }
-  .item.active:not(.open) {
-    background: var(--surface-2);
     color: var(--text);
   }
   .spacer {

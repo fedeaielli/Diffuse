@@ -22,13 +22,22 @@
     </button>
   </div>
   <nav class="actions" aria-label="Sidebar actions">
-    <button type="button" class="link" onclick={() => void newChatForScope()}>
+    <button type="button" class="link primary" onclick={() => void newChatForScope()}>
       <Icon name="square-pen" size={15} />
       <span>New chat</span>
     </button>
     <button type="button" class="link" onclick={() => { ui.commandOpen = true }}>
       <Icon name="search" size={15} />
       <span>Search</span>
+    </button>
+    <button
+      type="button"
+      class="link"
+      class:active={ui.activeView === 'files'}
+      onclick={() => { ui.activeView = 'files'; ui.modelsOpen = false }}
+    >
+      <Icon name="file-text" size={15} />
+      <span>Files</span>
     </button>
   </nav>
   <div class="scroll">
@@ -73,12 +82,17 @@
     font-weight: 600;
     letter-spacing: -0.01em;
   }
+  .actions,
+  .models {
+    margin: var(--sp-1);
+    padding: var(--sp-1);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+  }
   .actions {
     display: flex;
     flex-direction: column;
     gap: var(--sp-0);
-    padding: var(--sp-2) var(--sp-1);
-    border-bottom: 1px solid var(--divider);
   }
   .link,
   .models summary {
@@ -100,6 +114,17 @@
   .models summary:hover {
     background: var(--surface-2);
     color: var(--text);
+  }
+  .link.primary {
+    min-height: 26px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-3);
+    color: var(--text);
+    font-weight: 500;
+  }
+  .link.active {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent-fg);
   }
   .link > span:first-of-type,
   .models summary > span:first-of-type {
