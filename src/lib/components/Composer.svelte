@@ -225,6 +225,7 @@
   }
   .picker {
     position: relative;
+    max-width: min(14rem, 40%);
     min-width: 0;
     flex-shrink: 1;
   }
@@ -232,7 +233,7 @@
     display: flex;
     align-items: center;
     gap: var(--sp-1);
-    max-width: min(14rem, 40%);
+    max-width: 100%;
     padding: var(--sp-05) var(--sp-2);
     border: 0;
     border-radius: var(--r-sm);
