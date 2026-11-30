@@ -767,7 +767,13 @@ fn redact_log(line: &str) -> String {
             out.push_str("[redacted]");
             redact_next = false;
         } else {
-            out.push_str(word);
+            let mut shown = word.to_string();
+            if let Some((key, _)) = word.split_once('=') {
+                if matches!(key.to_ascii_lowercase().as_str(), "api_key" | "token" | "secret") {
+                    shown = format!("{key}=[redacted]");
+                }
+            }
+            out.push_str(&shown);
             redact_next = word.eq_ignore_ascii_case("bearer");
         }
         out.push(' ');
@@ -779,6 +785,7 @@ fn redact_log(line: &str) -> String {
 /// contents or credentials here.
 #[tauri::command]
 pub fn app_log(level: String, category: String, message: String) {
+    let message = redact_log(&message);
     match level.as_str() {
         "error" => tauri_plugin_log::log::error!(target: "ui", "[{category}] {message}"),
         "warn" => tauri_plugin_log::log::warn!(target: "ui", "[{category}] {message}"),
@@ -828,6 +835,10 @@ mod tests {
         assert_eq!(
             redact_log("Authorization: Bearer abc.def.ghi"),
             "Authorization: Bearer [redacted]"
+        );
+        assert_eq!(
+            redact_log("request api_key=abc123 token=s3cr3t secret=x"),
+            "request api_key=[redacted] token=[redacted] secret=[redacted]"
         );
         assert_eq!(redact_log("indexed 12 files"), "indexed 12 files");
     }
