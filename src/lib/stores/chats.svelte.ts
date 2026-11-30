@@ -69,13 +69,18 @@ export const chats = $state({
   messages: [] as ChatMessage[],
   sources: [] as Source[],
   citations: [] as Citation[],
-  streaming: false,
+  streamingIds: [] as number[],
+  partials: {} as Record<number, ChatMessage>,
   degraded: false,
   error: '',
 })
 
 export function getActiveChat(): Chat | null {
   return chats.items.find((chat) => chat.id === chats.activeId) ?? null
+}
+
+export function isStreaming(chatId: number): boolean {
+  return chats.streamingIds.includes(chatId)
 }
 
 export function globalChats(): Chat[] {
@@ -109,6 +114,8 @@ export function clearChats() {
   chats.messages = []
   chats.sources = []
   chats.citations = []
+  chats.streamingIds = []
+  chats.partials = {}
   chats.error = ''
   chats.degraded = false
 }
@@ -132,9 +139,10 @@ export async function selectChat(id: number) {
 export async function loadMessages(id: number) {
   try {
     const messages = await invoke<ChatMessage[]>('chat_messages', { chatId: id })
-    // A stream in flight owns the tail; reloading would drop its partial text.
-    if (chats.streaming && chats.activeId === id) return
     chats.messages = messages
+    // A stream in flight keeps its partial text across chat switches.
+    const partial = chats.partials[id]
+    if (partial) chats.messages.push(partial)
     const last = [...messages].reverse().find((message) => message.role === 'assistant')
     chats.citations = last ? citationsOf(last) : []
   } catch (error) {
@@ -220,8 +228,8 @@ export function chatTopK(chat: Chat | null): number | null {
 }
 
 async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', question?: string) {
-  if (chats.streaming) return
-  chats.streaming = true
+  if (isStreaming(chatId)) return
+  chats.streamingIds.push(chatId)
   chats.error = ''
   chats.degraded = false
   chats.sources = []
@@ -262,6 +270,7 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
     error: null,
   })
   const partial = chats.messages.at(-1)!
+  chats.partials[chatId] = partial
 
   const channel = new Channel<AskEvent>()
   channel.onmessage = (event) => {
@@ -274,7 +283,6 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
     } else if (event.type === 'error') {
       partial.error = event.message
       chats.error = event.message
-      chats.streaming = false
       // The backend keeps the previous answer on a failed regenerate.
       void finish(chatId)
     } else if (event.type === 'done') {
@@ -292,9 +300,8 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
     const args =
       command === 'chat_send' ? { chatId, question, onEvent: channel } : { chatId, onEvent: channel }
     await invoke(command, args)
-    if (chats.streaming) await finish(chatId)
+    if (isStreaming(chatId)) await finish(chatId)
   } catch (error) {
-    chats.streaming = false
     partial.error = String(error)
     chats.error = String(error)
     await finish(chatId)
@@ -302,8 +309,9 @@ async function run(chatId: number, command: 'chat_send' | 'chat_regenerate', que
 }
 
 async function finish(chatId: number) {
-  chats.streaming = false
-  await loadMessages(chatId)
+  chats.streamingIds = chats.streamingIds.filter((id) => id !== chatId)
+  delete chats.partials[chatId]
+  if (chats.activeId === chatId) await loadMessages(chatId)
   await loadChats()
 }
 
@@ -315,7 +323,7 @@ export async function newChatForScope() {
 export async function askAboutFile(projectId: number, relPath: string) {
   let chat = getActiveChat()
   if (!chat || chat.projectId !== projectId) chat = await createChat(projectId)
-  if (!chat || chats.streaming) return
+  if (!chat || isStreaming(chat.id)) return
   await run(
     chat.id,
     'chat_send',
@@ -325,8 +333,9 @@ export async function askAboutFile(projectId: number, relPath: string) {
 
 export async function sendQuestion(question: string) {
   const text = question.trim()
-  if (!text || chats.streaming) return
+  if (!text) return
   let chat = getActiveChat()
+  if (chat && isStreaming(chat.id)) return
   if (!chat) chat = await createChat(null)
   if (!chat) return
   await run(chat.id, 'chat_send', text)
@@ -334,7 +343,7 @@ export async function sendQuestion(question: string) {
 
 export async function regenerate() {
   const chat = getActiveChat()
-  if (!chat || chats.streaming) return
+  if (!chat || isStreaming(chat.id)) return
   await run(chat.id, 'chat_regenerate')
 }
 

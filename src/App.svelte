@@ -189,7 +189,7 @@
       if (!e.repeat && project) void startIndex(project.id)
       return
     }
-    if (e.key === 'Escape' && chats.streaming && !ui.settingsOpen && !ui.commandOpen) {
+    if (e.key === 'Escape' && chats.streamingIds.length > 0 && !ui.settingsOpen && !ui.commandOpen) {
       e.preventDefault()
       void stopStreaming()
       return

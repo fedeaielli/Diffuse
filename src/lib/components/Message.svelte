@@ -3,7 +3,7 @@
   import DOMPurify from 'dompurify'
   import hljs from 'highlight.js/lib/common'
   import 'highlight.js/styles/github-dark.css'
-  import { chats, citationsOf, deleteMessage, regenerate, type ChatMessage } from '../stores/chats.svelte'
+  import { chats, citationsOf, deleteMessage, isStreaming, regenerate, type ChatMessage } from '../stores/chats.svelte'
   import { confirmDialog } from '../stores/confirm.svelte'
   import { pushToast } from '../stores/toasts.svelte'
   import { openPreview } from '../stores/ui.svelte'
@@ -14,7 +14,7 @@
   const citations = $derived(citationsOf(message))
   const isUser = $derived(message.role === 'user')
   const canRegenerate = $derived(
-    !isUser && !streaming && !chats.streaming && chats.messages.at(-1)?.id === message.id,
+    !isUser && !streaming && !isStreaming(message.chatId) && chats.messages.at(-1)?.id === message.id,
   )
   const duration = $derived(
     message.durationMs === null ? '' : `${(message.durationMs / 1000).toFixed(1)} s`,

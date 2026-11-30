@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { chats, sendQuestion, stopStreaming } from '../stores/chats.svelte'
+  import { chats, isStreaming, sendQuestion, stopStreaming } from '../stores/chats.svelte'
 
   let text = $state('')
   let box: HTMLTextAreaElement | null = $state(null)
 
-  const streaming = $derived(chats.streaming)
+  const streaming = $derived(chats.activeId !== null && isStreaming(chats.activeId))
 
   function submit() {
     if (streaming || !text.trim()) return

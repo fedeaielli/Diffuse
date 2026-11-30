@@ -6,6 +6,7 @@
   import {
     chats,
     getActiveChat,
+    isStreaming,
     newChatForScope,
     regenerate,
     sendQuestion,
@@ -94,7 +95,7 @@
       class="icon-btn"
       aria-label="Regenerate answer"
       title="Regenerate answer"
-      disabled={!activeChat || !hasMessages || chats.streaming}
+      disabled={!activeChat || !hasMessages || isStreaming(activeChat.id)}
       onclick={() => void regenerate()}
     >
       <Icon name="rotate-ccw" size={14} />
@@ -139,7 +140,7 @@
       </div>
     {:else}
       {#each chats.messages as message (message.id)}
-        <Message {message} streaming={chats.streaming && message.id === -1} />
+        <Message {message} streaming={message.id === -1} />
       {/each}
     {/if}
   </div>
