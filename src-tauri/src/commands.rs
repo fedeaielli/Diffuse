@@ -437,6 +437,10 @@ fn run_turn(
         let answer = chat::stream_turn(&turn, &config, question, &cancel, &mut emit)
             .map_err(|e| e.to_string())?;
         let mut db = lock(&state.db)?;
+        // A reset may have deleted the chat while the answer was streaming.
+        if db.chat(chat_id).map_err(|e| e.to_string())?.is_none() {
+            return Err("chat was removed".into());
+        }
         chat::persist_turn(&mut db, &turn, answer, &config.model, &mut emit, !insert_user)
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -452,6 +456,10 @@ fn run_turn(
     result
 }
 
+fn empty_question(question: &str, attachments: &[String]) -> bool {
+    question.is_empty() && attachments.is_empty()
+}
+
 #[tauri::command]
 pub async fn chat_send(
     state: State<'_, Arc<AppState>>,
@@ -463,7 +471,7 @@ pub async fn chat_send(
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let question = question.trim();
-        if question.is_empty() {
+        if empty_question(question, &attachments) {
             return Err("The question is empty".to_string());
         }
         run_turn(&state, chat_id, question, &attachments, true, &on_event)
@@ -741,12 +749,23 @@ pub fn file_preview(
 
 /// A native dialog returns a path the user chose; it still gets canonicalized
 /// and kept out of system directories, but it need not belong to a project.
+/// A picked file is read whole, so cap it before touching its bytes.
+fn checked_attachment(path: &str) -> Result<(std::path::PathBuf, FileKind)> {
+    let picked = checked_file(std::path::Path::new(path)).map_err(|e| e.to_string())?;
+    let bytes = std::fs::metadata(&picked).map_err(|e| e.to_string())?.len();
+    if bytes > PREVIEW_LIMIT as u64 {
+        return Err(format!("Files over {} KB cannot be attached", PREVIEW_LIMIT / 1024));
+    }
+    let kind = FileKind::from_path(&picked.to_string_lossy());
+    Ok((picked, kind))
+}
+
 #[tauri::command]
 pub fn file_attach(_state: State<'_, Arc<AppState>>, path: String) -> Result<FilePreview> {
     // shortcut: picked files are read but never indexed or cited; add a
     // temporary attachment store when they should become sources.
-    let picked = checked_file(std::path::Path::new(&path)).map_err(|e| e.to_string())?;
-    read_text(&picked, FileKind::from_path(&picked.to_string_lossy()))
+    let (picked, kind) = checked_attachment(&path)?;
+    read_text(&picked, kind)
 }
 
 #[tauri::command]
@@ -802,6 +821,17 @@ pub fn settings_export(state: State<'_, Arc<AppState>>, path: String) -> Result<
 
 #[tauri::command]
 pub fn data_reset(state: State<'_, Arc<AppState>>, remove_model: bool) -> Result<()> {
+    // Stop running work before deleting the rows it writes to.
+    if let Ok(map) = state.cancels.lock() {
+        for flag in map.values() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+    if let Ok(map) = state.index_cancels.lock() {
+        for flag in map.values() {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
     if let Ok(mut watchers) = state.watchers.lock() {
         watchers.clear();
     }
@@ -874,22 +904,43 @@ pub fn logs_read(app: AppHandle, name: String, lines: usize) -> Result<String> {
         .join("\n"))
 }
 
+fn sensitive_key(key: &str) -> bool {
+    matches!(
+        key.trim_matches(|c: char| !c.is_alphanumeric() && c != '_')
+            .to_ascii_lowercase()
+            .as_str(),
+        "api_key" | "token" | "secret" | "password"
+    )
+}
+
+fn redact_word(word: &str) -> (String, bool) {
+    if word.starts_with("sk-") {
+        return ("[redacted]".into(), false);
+    }
+    for sep in ['=', ':'] {
+        if let Some((key, value)) = word.split_once(sep) {
+            if sensitive_key(key) {
+                if value.is_empty() {
+                    return (word.to_string(), true);
+                }
+                return (format!("{key}{sep}[redacted]"), false);
+            }
+        }
+    }
+    (word.to_string(), false)
+}
+
 fn redact_log(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut redact_next = false;
     for word in line.split_whitespace() {
-        if redact_next || word.starts_with("sk-") {
+        if redact_next {
             out.push_str("[redacted]");
             redact_next = false;
         } else {
-            let mut shown = word.to_string();
-            if let Some((key, _)) = word.split_once('=') {
-                if matches!(key.to_ascii_lowercase().as_str(), "api_key" | "token" | "secret") {
-                    shown = format!("{key}=[redacted]");
-                }
-            }
+            let (shown, next_is_value) = redact_word(word);
             out.push_str(&shown);
-            redact_next = word.eq_ignore_ascii_case("bearer");
+            redact_next = next_is_value || word.eq_ignore_ascii_case("bearer");
         }
         out.push(' ');
     }
@@ -979,6 +1030,34 @@ mod tests {
     fn stream_errors_are_redacted_before_the_webview() {
         let error = "provider failed with sk-live-123 at /v1/chat".to_string();
         assert_eq!(redact_log(&error), "provider failed with [redacted] at /v1/chat");
+    }
+
+    #[test]
+    fn an_attachment_counts_as_a_question() {
+        assert!(empty_question("", &[]));
+        assert!(!empty_question("", &["note.md".into()]));
+        assert!(!empty_question("why?", &[]));
+    }
+
+    #[test]
+    fn json_shaped_keys_are_redacted() {
+        let line = "provider 401: api_key: abc123, token: xyz";
+        let out = redact_log(line);
+        assert!(!out.contains("abc123"));
+        assert!(!out.contains("xyz"));
+    }
+
+    #[test]
+    fn oversized_attachments_are_refused_before_reading() {
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("diffuse-attach-{}.txt", std::process::id()));
+        std::fs::write(&path, "ok").unwrap();
+        assert!(checked_attachment(path.to_str().unwrap()).is_ok());
+        let big = dir.join(format!("diffuse-attach-big-{}.txt", std::process::id()));
+        std::fs::write(&big, vec![b'x'; PREVIEW_LIMIT + 1]).unwrap();
+        assert!(checked_attachment(big.to_str().unwrap()).is_err());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(&big).unwrap();
     }
 
     #[test]
