@@ -49,7 +49,7 @@
           disabled={busy}
           onclick={() => void startIndex(project.id)}
         >
-          <Icon name="refresh-cw" size={13} />
+          <Icon name="refresh-cw" size={16} />
         </button>
       </header>
       {#if projects.files[project.id]?.length}
@@ -74,8 +74,6 @@
     color: var(--muted);
     font-size: var(--fs-2xs);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .empty {
     padding: var(--sp-4) var(--sp-3);
@@ -105,8 +103,6 @@
     overflow: hidden;
     color: var(--muted);
     font-size: var(--fs-xs);
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
     white-space: nowrap;
     text-overflow: ellipsis;
   }

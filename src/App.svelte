@@ -12,7 +12,7 @@
   import CommandPalette from './lib/components/CommandPalette.svelte'
   import Onboarding from './lib/components/Onboarding.svelte'
   import FilePreview from './lib/components/FilePreview.svelte'
-  import { ui, toggleSidebar, openSettings, selectView } from './lib/stores/ui.svelte'
+  import { ui, toggleSidebar, openSettings } from './lib/stores/ui.svelte'
   import { loadSettings, saveSettingsSoon, settings } from './lib/stores/settings.svelte'
   import { invoke } from '@tauri-apps/api/core'
   import { chats, loadChats, newChatForScope, selectChat, stopStreaming } from './lib/stores/chats.svelte'
@@ -177,11 +177,13 @@
       e.preventDefault()
       if (e.repeat) return
       if (e.key === '3') {
-        ui.activeView = 'chats'
+        ui.filesOpen = false
         ui.sidebarOpen = true
         ui.revealProjects = true
       } else {
-        selectView(e.key === '1' ? 'chats' : 'files')
+        ui.filesOpen = e.key === '2'
+        ui.modelsOpen = false
+        ui.sidebarOpen = true
       }
     }
   }

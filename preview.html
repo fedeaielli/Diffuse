@@ -39,7 +39,7 @@
       if (params.get('models') === '1') ui.modelsOpen = true
       const screen = params.get('screen')
       if (screen) { ui.settingsOpen = true; ui.settingsTab = screen }
-      if (params.get('view') === 'files') { ui.activeView = 'files'; ui.modelsOpen = false }
+      if (params.get('view') === 'files') { ui.filesOpen = true; ui.modelsOpen = false }
       if (params.get('stream') === '1') {
         chats.streamingIds = [1]
         if (params.get('stopping') === '1') chats.stoppingIds = [1]

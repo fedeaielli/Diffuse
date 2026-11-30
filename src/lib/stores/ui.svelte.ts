@@ -1,7 +1,5 @@
 import type { Citation } from './chats.svelte'
 
-export type View = 'chats' | 'files'
-
 export type SettingsTab =
   | 'appearance'
   | 'models'
@@ -11,8 +9,8 @@ export type SettingsTab =
   | 'about'
 
 export const ui = $state({
-  activeView: 'chats' as View,
   modelsOpen: false,
+  filesOpen: false,
   sidebarOpen: true,
   sidebarWidth: 260,
   // Set from the window width; below 720 the panels are drawers over the chat.
@@ -27,16 +25,6 @@ export const ui = $state({
   preview: null as Citation | null,
   filePreview: null as { projectId: number; relPath: string } | null,
 })
-
-/// Clicking the active rail item folds the panel, like GitPad.
-export function selectView(view: View) {
-  if (ui.activeView === view && ui.sidebarOpen) {
-    ui.sidebarOpen = false
-    return
-  }
-  ui.activeView = view
-  ui.sidebarOpen = true
-}
 
 export function toggleSidebar() {
   ui.sidebarOpen = !ui.sidebarOpen

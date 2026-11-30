@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte'
   import { addProject, getActiveProject, startIndex } from '../stores/projects.svelte'
   import { newChatForScope } from '../stores/chats.svelte'
-  import { openSettings, selectView, ui } from '../stores/ui.svelte'
+  import { openSettings, ui } from '../stores/ui.svelte'
   import { focusTrap } from '../utils/focus'
 
   interface Command {
@@ -25,13 +25,13 @@
           },
         ]
       : []),
-    { label: 'Show chats', hint: 'Ctrl+1', run: () => selectView('chats') },
-    { label: 'Show files', hint: 'Ctrl+2', run: () => selectView('files') },
+    { label: 'Show chats', hint: 'Ctrl+1', run: () => { ui.filesOpen = false; ui.modelsOpen = false } },
+    { label: 'Show files', hint: 'Ctrl+2', run: () => { ui.filesOpen = true; ui.modelsOpen = false } },
     {
       label: 'Show projects',
       hint: 'Ctrl+3',
       run: () => {
-        ui.activeView = 'chats'
+        ui.filesOpen = false
         ui.sidebarOpen = true
         ui.revealProjects = true
       },
@@ -147,7 +147,7 @@
     background: var(--surface-2);
     box-shadow: var(--shadow-2);
     transform: translateX(-50%);
-    animation: gp-panel-in var(--t-fast) var(--ease-spring);
+    animation: gp-panel-in var(--t-fast) var(--ease-out);
   }
   input {
     height: 40px;

@@ -18,42 +18,47 @@
       title="Hide sidebar (Ctrl+B)"
       onclick={toggleSidebar}
     >
-      <Icon name="panel-left" size={14} />
+      <Icon name="panel-left" size={16} />
     </button>
   </div>
   <nav class="actions" aria-label="Sidebar actions">
     <button type="button" class="link primary" onclick={() => void newChatForScope()}>
-      <Icon name="square-pen" size={15} />
+      <Icon name="square-pen" size={16} />
       <span>New chat</span>
     </button>
     <button type="button" class="link" onclick={() => { ui.commandOpen = true }}>
-      <Icon name="search" size={15} />
+      <Icon name="search" size={16} />
       <span>Search</span>
     </button>
     <button
       type="button"
       class="link"
-      class:active={ui.activeView === 'files'}
-      onclick={() => { ui.activeView = 'files'; ui.modelsOpen = false }}
+      class:active={ui.filesOpen}
+      aria-expanded={ui.filesOpen}
+      onclick={() => { ui.filesOpen = !ui.filesOpen; ui.modelsOpen = false }}
     >
-      <Icon name="file-text" size={15} />
+      <Icon name="file-text" size={16} />
       <span>Files</span>
     </button>
   </nav>
   <div class="scroll">
     <details class="models" bind:open={ui.modelsOpen}>
       <summary>
-        <Icon name="cpu" size={15} />
+        <Icon name="cpu" size={16} />
         <span>Models</span>
-        <Icon name="chevron-down" size={13} class={!ui.modelsOpen ? 'closed' : ''} />
+        <Icon name="chevron-down" size={16} class={!ui.modelsOpen ? 'closed' : ''} />
       </summary>
       <RightPanel />
     </details>
-    {#if ui.activeView === 'chats'}
-      <ChatsPanel />
-    {:else}
+    <details class="files-section" bind:open={ui.filesOpen}>
+      <summary>
+        <Icon name="folder" size={16} />
+        <span>Files</span>
+        <Icon name="chevron-down" size={16} class={!ui.filesOpen ? 'closed' : ''} />
+      </summary>
       <FilesPanel />
-    {/if}
+    </details>
+    <ChatsPanel />
   </div>
 </aside>
 
@@ -80,10 +85,10 @@
     color: var(--text);
     font-size: var(--fs-md);
     font-weight: 600;
-    letter-spacing: -0.01em;
   }
   .actions,
-  .models {
+  .models,
+  .files-section {
     margin: var(--sp-1);
     padding: var(--sp-1);
     border-radius: var(--r-md);
@@ -95,7 +100,8 @@
     gap: var(--sp-0);
   }
   .link,
-  .models summary {
+  .models summary,
+  .files-section summary {
     display: flex;
     align-items: center;
     gap: var(--sp-2);
@@ -111,7 +117,8 @@
     cursor: pointer;
   }
   .link:hover,
-  .models summary:hover {
+  .models summary:hover,
+  .files-section summary:hover {
     background: var(--surface-2);
     color: var(--text);
   }
@@ -127,22 +134,27 @@
     color: var(--accent-fg);
   }
   .link > span:first-of-type,
-  .models summary > span:first-of-type {
+  .models summary > span:first-of-type,
+  .files-section summary > span:first-of-type {
     flex: 1;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .models :global(.closed) {
+  .models :global(.closed),
+  .files-section :global(.closed) {
     transform: rotate(-90deg);
   }
-  .models summary {
+  .models summary,
+  .files-section summary {
     list-style: none;
   }
-  .models summary::-webkit-details-marker {
+  .models summary::-webkit-details-marker,
+  .files-section summary::-webkit-details-marker {
     display: none;
   }
-  .models[open] summary {
+  .models[open] summary,
+  .files-section[open] summary {
     background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--accent-fg);
   }
@@ -155,12 +167,9 @@
     color: var(--muted);
     font-size: var(--fs-2xs);
     font-weight: 500;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
   .scroll :global(.date.sub) {
     font-size: var(--fs-xs);
-    letter-spacing: 0;
     text-transform: none;
   }
 </style>
