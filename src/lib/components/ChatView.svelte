@@ -2,11 +2,9 @@
   import Message from './Message.svelte'
   import Composer from './Composer.svelte'
   import SourcePreview from './SourcePreview.svelte'
-  import Icon from './Icon.svelte'
   import { chats, getActiveChat } from '../stores/chats.svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import { getActiveProject, loadFiles, projectById, projects } from '../stores/projects.svelte'
-  import { ui, toggleSidebar } from '../stores/ui.svelte'
   import { suggestionsFor } from '../utils/suggestions'
 
   const activeChat = $derived(getActiveChat())
@@ -57,17 +55,6 @@
 
 <section class="chat" aria-label="Chat">
   <header class="head">
-    {#if !ui.sidebarOpen}
-      <button
-        type="button"
-        class="icon-btn"
-        aria-label="Show sidebar (Ctrl+B)"
-        title="Show sidebar (Ctrl+B)"
-        onclick={toggleSidebar}
-      >
-        <Icon name="panel-left" size={14} />
-      </button>
-    {/if}
     <h1 title={activeChat?.title ?? 'New chat'}>{activeChat?.title ?? 'New chat'}</h1>
     <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
     <span class="spacer"></span>
@@ -160,26 +147,6 @@
   }
   .spacer {
     flex: 1;
-  }
-  .icon-btn {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--muted);
-    cursor: pointer;
-  }
-  .icon-btn:hover:not(:disabled) {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  .icon-btn:disabled {
-    opacity: 0.4;
-    cursor: default;
   }
   .body {
     flex: 1;

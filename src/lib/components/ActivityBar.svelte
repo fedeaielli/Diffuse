@@ -1,10 +1,20 @@
 <script lang="ts">
   import Icon from './Icon.svelte'
-  import { openSettings } from '../stores/ui.svelte'
+  import { openSettings, ui, toggleSidebar } from '../stores/ui.svelte'
   import { tip } from '../utils/tooltip'
 </script>
 
 <nav class="rail" aria-label="Primary">
+  <button
+    type="button"
+    class="item"
+    use:tip={ui.sidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Show sidebar (Ctrl+B)'}
+    aria-label={ui.sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+    aria-pressed={ui.sidebarOpen}
+    onclick={toggleSidebar}
+  >
+    <Icon name="panel-left" size={20} />
+  </button>
   <div class="spacer"></div>
 
   <button

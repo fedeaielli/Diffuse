@@ -117,9 +117,9 @@
   }
   .link.primary {
     min-height: 26px;
-    border: 1px solid var(--border-strong);
-    background: var(--surface-3);
-    color: var(--text);
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
     font-weight: 500;
   }
   .link.active {

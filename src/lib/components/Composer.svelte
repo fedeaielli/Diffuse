@@ -483,10 +483,10 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: 0;
+    border: 1px solid var(--border-strong);
     border-radius: var(--r-pill);
-    background: var(--accent);
-    color: var(--on-accent);
+    background: var(--surface-2);
+    color: var(--text);
     cursor: pointer;
   }
   .send.stop {

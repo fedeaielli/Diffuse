@@ -269,11 +269,13 @@
   <TitleBar />
   <div class="app">
     <main class="body" class:narrow={ui.narrow}>
-      {#if ui.sidebarOpen}
-        <div class="left" class:drawer={ui.narrow} style="flex: 0 0 {leftWidth}">
-          <ActivityBar />
+      <div class="left" class:drawer={ui.narrow} class:closed={!ui.sidebarOpen} style="flex: 0 0 {leftWidth}">
+        <ActivityBar />
+        {#if ui.sidebarOpen}
           <Sidebar />
-        </div>
+        {/if}
+      </div>
+      {#if ui.sidebarOpen}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
