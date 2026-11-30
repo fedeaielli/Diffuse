@@ -67,6 +67,8 @@ export const chats = $state({
   items: [] as Chat[],
   activeId: null as number | null,
   messages: [] as ChatMessage[],
+  // shortcut: sources, citations, error and degraded follow the latest stream,
+  // not each chat; give them their own per-chat map if that overlap matters.
   sources: [] as Source[],
   citations: [] as Citation[],
   streamingIds: [] as number[],
