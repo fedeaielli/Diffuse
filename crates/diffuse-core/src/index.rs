@@ -218,6 +218,8 @@ pub fn index_project(
 mod tests {
     use super::*;
     use crate::embed::FakeEmbedder;
+    use std::fs::{FileTimes, OpenOptions};
+    use std::time::{Duration, UNIX_EPOCH};
 
     #[test]
     fn indexes_skips_and_prunes() {
@@ -249,6 +251,54 @@ mod tests {
         let third = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
         assert_eq!(third.files_skipped, 2);
         assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_same_second_same_size_edit_is_reindexed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("a.md");
+        std::fs::write(&file, "cat").unwrap();
+        let base = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(base + Duration::from_millis(100)))
+            .unwrap();
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        let opts = IndexOptions::default();
+        let first = index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &opts,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(first.files_indexed, 1);
+
+        std::fs::write(&file, "dog").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(base + Duration::from_millis(101)))
+            .unwrap();
+        let second = index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &opts,
+            &AtomicBool::new(false),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(second.files_indexed, 1);
     }
 
     struct OtherModel(FakeEmbedder);

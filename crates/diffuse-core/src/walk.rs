@@ -71,11 +71,12 @@ pub fn walk_project(root: &Path, opts: &WalkOptions) -> Result<Vec<Candidate>> {
         if size > limit {
             continue;
         }
+        // Milliseconds: a same-second edit of the same size must not be skipped.
         let mtime = meta
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map(|d| d.as_secs() as i64)
+            .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
         out.push(Candidate {
             abs: abs.to_path_buf(),
