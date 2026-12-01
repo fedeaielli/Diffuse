@@ -156,6 +156,15 @@
                 <button
                   type="button"
                   class="act"
+                  aria-label="New chat in {project.name}"
+                  title="New chat in {project.name}"
+                  onclick={() => void createChat(project.id)}
+                >
+                  <Icon name="plus" size={16} />
+                </button>
+                <button
+                  type="button"
+                  class="act"
                   aria-label="Reindex {project.name}"
                   title="Reindex"
                   disabled={busy}
@@ -182,12 +191,6 @@
                 {#each chatsHere as chat (chat.id)}
                   {@render chatRow(chat)}
                 {/each}
-                <li>
-                  <button type="button" class="row add" onclick={() => void createChat(project.id)}>
-                    <Icon name="plus" size={16} />
-                    <span class="name">New chat</span>
-                  </button>
-                </li>
               </ul>
             {/if}
           </li>
