@@ -21,11 +21,9 @@
   let text = $state('')
   let box: HTMLTextAreaElement | null = $state(null)
   let picker: HTMLDivElement | null = $state(null)
-  let modelInput: HTMLInputElement | null = $state(null)
   let pickerOpen = $state(false)
   let models = $state<string[]>([])
   let modelQuery = $state('')
-  let draftModel = $state('')
   let attachments = $state<{ path: string; name: string }[]>([])
 
   const streamingId = $derived(chats.streamingIds[0] ?? null)
@@ -59,8 +57,7 @@
     box.style.height = `${Math.min(box.scrollHeight, 160)}px`
   }
 
-  // shortcut: the list is whatever the provider returns on open; endpoints
-  // without /v1/models still work through the free-text field.
+  // shortcut: only /v1/models is used; providers without it show an empty list.
   async function loadModels() {
     try {
       const result = await invoke<{ models: string[] }>('provider_models')
@@ -73,16 +70,13 @@
   async function togglePicker() {
     pickerOpen = !pickerOpen
     if (!pickerOpen) return
-    draftModel = ''
     modelQuery = ''
     await loadModels()
-    void tick().then(() => modelInput?.focus())
   }
 
-  function chooseModel(model: string | null) {
+  function chooseModel(model: string) {
     pickerOpen = false
     if (!chat) {
-      if (!model) return
       settings.value.provider.model = model
       saveSettingsSoon()
     } else {
@@ -172,6 +166,7 @@
                 <Icon name="refresh-cw" size={16} />
               </button>
             </div>
+            <p class="section-label">Available models</p>
             <div class="model-list">
               {#each filteredModels as model (model)}
                 <button type="button" class="item" class:current={model === currentModel}
@@ -179,19 +174,6 @@
               {/each}
               {#if filteredModels.length === 0}
                 <p class="hint">{models.length ? 'No model matches.' : 'The provider returned no models.'}</p>
-              {/if}
-            </div>
-            <div class="menu-custom">
-              <p class="hint">Other model</p>
-              <form class="custom-model" onsubmit={(event) => { event.preventDefault(); if (draftModel.trim()) chooseModel(draftModel) }}>
-                <input bind:this={modelInput} bind:value={draftModel} aria-label="Model id"
-                  placeholder="Model id" spellcheck="false" />
-                <button type="submit" class="mini">Use</button>
-              </form>
-              {#if chatModel(chat)}
-                <button type="button" class="item reset" onclick={() => chooseModel(null)}>
-                  Provider default ({settings.value.provider.model || 'none'})
-                </button>
               {/if}
             </div>
           </div>
@@ -206,7 +188,7 @@
       {:else}
         <button type="button" class="send" aria-label="Send" title="Send" disabled={!text.trim()}
           onclick={submit}>
-          <Icon name="send" size={16} />
+          <Icon name="circle-arrow-up" size={18} />
         </button>
       {/if}
     </div>
@@ -374,7 +356,7 @@
     padding: var(--sp-1);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
-    background: var(--surface-3);
+    background: var(--surface-2);
     box-shadow: var(--shadow-1);
     animation: gp-menu-in var(--t-fast) var(--ease-out);
     transform-origin: bottom right;
@@ -383,25 +365,22 @@
     display: flex;
     flex-direction: column;
     gap: var(--sp-05);
-    padding: var(--sp-05) var(--sp-2) var(--sp-1);
+    padding: var(--sp-1) var(--sp-2) var(--sp-2);
     border-bottom: 1px solid var(--divider);
   }
   .current-name {
     overflow: hidden;
     color: var(--text);
+    font-family: var(--font-mono, monospace);
     font-size: var(--fs-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .menu-custom {
-    border-top: 1px solid var(--divider);
   }
   .menu-head {
     display: flex;
     align-items: center;
     gap: var(--sp-1);
-    padding: 0 var(--sp-05) var(--sp-1);
-    border-bottom: 1px solid var(--divider);
+    padding: var(--sp-1) var(--sp-1) var(--sp-05);
   }
   .filter {
     display: flex;
@@ -412,7 +391,7 @@
     padding: 0 var(--sp-2);
     border: 1px solid var(--border);
     border-radius: var(--r-sm);
-    background: var(--surface-0);
+    background: var(--surface-1);
     color: var(--muted);
   }
   .menu input {
@@ -425,56 +404,51 @@
     font: inherit;
     font-size: var(--fs-sm);
   }
-  .custom-model {
-    display: flex;
-    gap: var(--sp-1);
-    padding: var(--sp-1) var(--sp-05);
-    border-bottom: 1px solid var(--divider);
-  }
-  .custom-model input {
-    padding: var(--sp-05) var(--sp-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--surface-0);
+  .section-label {
+    margin: 0;
+    padding: var(--sp-1) var(--sp-2) var(--sp-05);
+    color: var(--muted);
+    font-size: var(--fs-2xs);
+    font-weight: 500;
   }
   .model-list {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: var(--sp-05);
     min-height: 0;
     overflow-y: auto;
-    padding: var(--sp-05) 0;
+    padding: 0 var(--sp-1) var(--sp-1);
   }
   .hint {
     margin: 0;
-    padding: var(--sp-1) var(--sp-2);
+    padding: var(--sp-2);
     color: var(--muted);
     font-size: var(--fs-xs);
   }
-  .mini,
   .item {
-    padding: var(--sp-1) var(--sp-2);
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    overflow: hidden;
+    padding: var(--sp-05) var(--sp-2);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
     color: var(--text);
-    font: inherit;
+    font-family: var(--font-mono, monospace);
     font-size: var(--fs-sm);
     text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     cursor: pointer;
   }
-  .mini {
-    background: var(--surface-2);
+  .item:hover {
+    background: var(--surface-3);
   }
-  .item:hover,
   .item.current {
-    background: var(--surface-2);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--accent-fg);
-  }
-  .item.reset {
-    margin-top: var(--sp-05);
-    padding-top: var(--sp-2);
-    border-top: 1px solid var(--divider);
-    border-radius: 0 0 var(--r-sm) var(--r-sm);
-    color: var(--muted);
   }
   .send {
     display: grid;
@@ -482,18 +456,18 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--r-pill);
-    background: var(--surface-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
     color: var(--text);
     cursor: pointer;
   }
   .send:hover:not(:disabled) {
-    border-color: var(--accent-fg);
-    background: var(--surface-3);
+    background: var(--surface-2);
+    color: var(--accent-fg);
   }
   .send.stop {
-    background: var(--surface-3);
+    background: var(--surface-2);
     color: var(--text);
   }
   .send:disabled {

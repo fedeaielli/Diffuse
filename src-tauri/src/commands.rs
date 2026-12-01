@@ -791,21 +791,28 @@ pub fn file_preview(
 /// A native dialog returns a path the user chose; it still gets canonicalized
 /// and kept out of system directories, but it need not belong to a project.
 /// A picked file is read whole, so cap it before touching its bytes.
-fn checked_attachment(path: &str) -> Result<(std::path::PathBuf, FileKind)> {
+fn checked_attachment(path: &str, max_bytes: u64) -> Result<(std::path::PathBuf, FileKind)> {
     let picked = checked_file(std::path::Path::new(path)).map_err(|e| e.to_string())?;
     let bytes = std::fs::metadata(&picked).map_err(|e| e.to_string())?.len();
-    if bytes > PREVIEW_LIMIT as u64 {
-        return Err(format!("Files over {} KB cannot be attached", PREVIEW_LIMIT / 1024));
+    if bytes > max_bytes {
+        return Err(format!("Files over {} MB cannot be attached", max_bytes / (1024 * 1024)));
     }
     let kind = FileKind::from_path(&picked.to_string_lossy());
     Ok((picked, kind))
 }
 
 #[tauri::command]
-pub fn file_attach(_state: State<'_, Arc<AppState>>, path: String) -> Result<FilePreview> {
+pub fn file_attach(state: State<'_, Arc<AppState>>, path: String) -> Result<FilePreview> {
     // shortcut: picked files are read but never indexed or cited; add a
-    // temporary attachment store when they should become sources.
-    let (picked, kind) = checked_attachment(&path)?;
+    // temporary attachment store when they should become sources. The bytes
+    // that reach the prompt are still cut at PREVIEW_LIMIT by read_text.
+    let indexing = lock(&state.config)?.indexing.clone();
+    let max = if FileKind::from_path(&path) == FileKind::Pdf {
+        indexing.max_pdf_bytes
+    } else {
+        indexing.max_text_bytes
+    };
+    let (picked, kind) = checked_attachment(&path, max)?;
     read_text(&picked, kind)
 }
 
@@ -1129,10 +1136,11 @@ mod tests {
         let dir = std::env::temp_dir();
         let path = dir.join(format!("diffuse-attach-{}.txt", std::process::id()));
         std::fs::write(&path, "ok").unwrap();
-        assert!(checked_attachment(path.to_str().unwrap()).is_ok());
+        assert!(checked_attachment(path.to_str().unwrap(), 1024).is_ok());
         let big = dir.join(format!("diffuse-attach-big-{}.txt", std::process::id()));
-        std::fs::write(&big, vec![b'x'; PREVIEW_LIMIT + 1]).unwrap();
-        assert!(checked_attachment(big.to_str().unwrap()).is_err());
+        std::fs::write(&big, vec![b'x'; 2048]).unwrap();
+        assert!(checked_attachment(big.to_str().unwrap(), 1024).is_err());
+        assert!(checked_attachment(big.to_str().unwrap(), 4096).is_ok());
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(&big).unwrap();
     }
