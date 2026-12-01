@@ -8,12 +8,13 @@
     deleteChat,
     exportChat,
     globalChats,
+    moveChat,
     projectChats,
     renameChat,
     selectChat,
     type Chat,
   } from '../stores/chats.svelte'
-  import { addProject, projects, removeProject, startIndex } from '../stores/projects.svelte'
+  import { addProject, projects, removeProject, renameProject, startIndex } from '../stores/projects.svelte'
   import { indexState } from '../stores/index.svelte'
   import { saveSettingsSoon, settings } from '../stores/settings.svelte'
   import { ui } from '../stores/ui.svelte'
@@ -23,9 +24,11 @@
   let draft = $state('')
   let query = $state('')
   let limit = $state(100)
-  let menu = $state<{ id: number; title: string; x: number; y: number } | null>(null)
+  let menu = $state<{ id: number; title: string; projectId: number | null; x: number; y: number } | null>(null)
   let projectsRow = $state<HTMLButtonElement>()
   let showAll = $state(false)
+  let editingProject = $state<number | null>(null)
+  let projectDraft = $state('')
 
   // shortcut: titles only; message bodies need a dedicated backend FTS command.
   const items = $derived(globalChats().filter((chat) => chat.title.toLowerCase().includes(query.trim().toLowerCase())))
@@ -71,6 +74,18 @@
   function openProject(id: number) {
     projects.activeId = id
     ui.projectPageId = id
+  }
+
+  function startProjectRename(id: number, name: string) {
+    editingProject = id
+    projectDraft = name
+  }
+
+  async function commitProjectRename() {
+    if (editingProject === null) return
+    const id = editingProject
+    editingProject = null
+    await renameProject(id, projectDraft)
   }
 
   function toggleProject(id: number) {
@@ -153,18 +168,31 @@
                   <Icon name="chevron-right" size={16} />
                 </span>
               </button>
-              <button
-                type="button"
-                class="folder child"
-                class:active={ui.projectPageId === project.id}
-                title={project.path}
-                onclick={() => openProject(project.id)}
-              >
-                <Icon name="folder" size={16} />
-                <span class="name">{project.name}</span>
-                <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
-                <span class="count">{chatsHere.length}</span>
-              </button>
+              {#if editingProject === project.id}
+                <input
+                  class="rename"
+                  bind:value={projectDraft}
+                  aria-label="Project name"
+                  onblur={() => void commitProjectRename()}
+                  onkeydown={(event) => {
+                    if (event.key === 'Enter') void commitProjectRename()
+                    if (event.key === 'Escape') editingProject = null
+                  }}
+                />
+              {:else}
+                <button
+                  type="button"
+                  class="folder child"
+                  class:active={ui.projectPageId === project.id}
+                  title={project.path}
+                  onclick={() => openProject(project.id)}
+                >
+                  <Icon name="folder" size={16} />
+                  <span class="name">{project.name}</span>
+                  <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
+                  <span class="count">{chatsHere.length}</span>
+                </button>
+              {/if}
               <span class="acts">
                 <button
                   type="button"
@@ -184,6 +212,15 @@
                   onclick={() => void startIndex(project.id)}
                 >
                   <Icon name="refresh-cw" size={16} />
+                </button>
+                <button
+                  type="button"
+                  class="act"
+                  aria-label="Rename {project.name}"
+                  title="Rename"
+                  onclick={() => startProjectRename(project.id, project.name)}
+                >
+                  <Icon name="pencil" size={16} />
                 </button>
                 <button
                   type="button"
@@ -279,7 +316,7 @@
         onclick={() => void selectChat(chat.id)}
         oncontextmenu={(event) => {
           event.preventDefault()
-          menu = { id: chat.id, title: chat.title, x: event.clientX, y: event.clientY }
+          menu = { id: chat.id, title: chat.title, projectId: chat.projectId, x: event.clientX, y: event.clientY }
         }}
       >
         <span class="name">{chat.title}</span>
@@ -298,6 +335,23 @@
     style:left="{Math.min(menu.x, window.innerWidth - 180)}px"
     style:top="{Math.min(menu.y, window.innerHeight - 124)}px">
     <p class="ctx-title" title={menu.title}>{menu.title}</p>
+    <label class="ctx-field">
+      Move to
+      <select
+        aria-label="Move chat to"
+        value={menu.projectId ?? ''}
+        onchange={(event) => {
+          const value = event.currentTarget.value
+          void moveChat(menu!.id, value === '' ? null : Number(value))
+          menu = null
+        }}
+      >
+        <option value="">Global (no project)</option>
+        {#each projects.items as project (project.id)}
+          <option value={project.id}>{project.name}</option>
+        {/each}
+      </select>
+    </label>
     <button type="button" role="menuitem" onclick={() => { startRename(menu!.id, menu!.title); menu = null }}>
       <Icon name="pencil" size={16} /> Rename
     </button>
@@ -333,6 +387,17 @@
     font-size: var(--fs-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .ctx-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-05);
+    padding: var(--sp-1) var(--sp-2);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .ctx-field select {
+    font-size: var(--fs-sm);
   }
   .ctx-menu button {
     display: flex;

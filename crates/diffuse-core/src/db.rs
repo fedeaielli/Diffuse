@@ -291,12 +291,62 @@ impl Db {
     }
 
     pub fn remove_project(&mut self, id: i64) -> Result<()> {
-        self.conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
-        self.conn.execute(
+        let tx = self.conn.transaction()?;
+        // Chats outlive their project: their messages, citations and attachments
+        // stay, they just become global. The FK cascade must never delete them.
+        tx.execute(
+            "UPDATE chats SET project_id = NULL WHERE project_id = ?1",
+            params![id],
+        )?;
+        tx.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        tx.execute(
             "DELETE FROM meta WHERE key = ?1",
             params![format!("generation:{id}")],
         )?;
+        tx.commit()?;
+        self.vector_cache.borrow_mut().clear();
         Ok(())
+    }
+
+    pub fn rename_project(&mut self, id: i64, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE projects SET name = ?2 WHERE id = ?1",
+            params![id, name.trim()],
+        )?;
+        Ok(())
+    }
+
+    /// Moves one chat between scopes. Other chat rows and all message rows are
+    /// untouched, so attachments never become project knowledge.
+    pub fn set_chat_project(&mut self, chat_id: i64, project_id: Option<i64>) -> Result<bool> {
+        let current: Option<Option<i64>> = self
+            .conn
+            .query_row(
+                "SELECT project_id FROM chats WHERE id = ?1",
+                params![chat_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(current) = current else {
+            return Err(crate::error::Error::Message("chat not found".into()));
+        };
+        if current == project_id {
+            return Ok(false);
+        }
+        if let Some(id) = project_id {
+            let found: Option<i64> = self
+                .conn
+                .query_row("SELECT id FROM projects WHERE id = ?1", params![id], |row| row.get(0))
+                .optional()?;
+            if found.is_none() {
+                return Err(crate::error::Error::Message("project not found".into()));
+            }
+        }
+        self.conn.execute(
+            "UPDATE chats SET project_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![chat_id, project_id, now()],
+        )?;
+        Ok(true)
     }
 
     pub fn set_project_status(&mut self, id: i64, status: &str) -> Result<()> {
@@ -971,6 +1021,76 @@ mod tests {
         assert_eq!(messages[1].duration_ms, Some(1234));
         writer.delete_message(user.id).unwrap();
         assert_eq!(reader.messages(chat.id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn moving_a_chat_keeps_messages_citations_and_attachments() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let root = dir.path().join("a");
+        std::fs::create_dir(&root).unwrap();
+        let a = db.add_project(&root, "a").unwrap();
+        let root_b = dir.path().join("b");
+        std::fs::create_dir(&root_b).unwrap();
+        let b = db.add_project(&root_b, "b").unwrap();
+        let chat = db.create_chat(None, "global").unwrap();
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "user".into(),
+                content: "q".into(),
+                attachments_json: Some(r#"["/tmp/note.md"]"#.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "assistant".into(),
+                content: "a [1]".into(),
+                citations_json: Some(r#"[{"index":1,"chunkId":7}]"#.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let before = db.messages(chat.id).unwrap();
+        let indexed_before = db.files(a.id).unwrap().len() + db.files(b.id).unwrap().len();
+
+        assert!(db.set_chat_project(chat.id, Some(a.id)).unwrap());
+        assert!(db.set_chat_project(chat.id, Some(b.id)).unwrap());
+        assert!(db.set_chat_project(chat.id, None).unwrap());
+        assert!(!db.set_chat_project(chat.id, None).unwrap());
+        assert!(db.set_chat_project(chat.id, Some(9999)).is_err());
+        assert!(db.set_chat_project(9999, Some(a.id)).is_err());
+
+        let after = db.messages(chat.id).unwrap();
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after[0].attachments_json, before[0].attachments_json);
+        assert_eq!(after[1].citations_json, before[1].citations_json);
+        assert_eq!(db.chat(chat.id).unwrap().unwrap().project_id, None);
+        assert_eq!(db.files(a.id).unwrap().len() + db.files(b.id).unwrap().len(), indexed_before);
+    }
+
+    #[test]
+    fn removing_a_project_keeps_its_chats_global() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(dir.path(), "demo").unwrap();
+        let chat = db.create_chat(Some(project.id), "project chat").unwrap();
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "user".into(),
+                content: "kept".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        db.remove_project(project.id).unwrap();
+        let moved = db.chat(chat.id).unwrap().unwrap();
+        assert_eq!(moved.project_id, None);
+        assert_eq!(db.messages(chat.id).unwrap()[0].content, "kept");
     }
 
     #[test]

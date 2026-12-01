@@ -188,6 +188,21 @@ export async function renameChat(id: number, title: string) {
   }
 }
 
+export async function moveChat(id: number, projectId: number | null) {
+  try {
+    await invoke('chat_move', { chatId: id, projectId })
+    const chat = chats.items.find((item) => item.id === id)
+    if (chat) chat.projectId = projectId
+    if (chats.activeId === id) {
+      // Old citations point at files the new scope may not contain.
+      chats.sources = []
+      chats.citations = []
+    }
+  } catch (error) {
+    pushToast(`Could not move the chat: ${String(error)}`, 'error', 'app')
+  }
+}
+
 export async function deleteChat(id: number) {
   try {
     await invoke('chat_delete', { chatId: id })

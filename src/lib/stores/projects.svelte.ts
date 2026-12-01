@@ -78,6 +78,18 @@ export async function addProject(): Promise<Project | null> {
   }
 }
 
+export async function renameProject(id: number, name: string) {
+  const trimmed = name.trim()
+  if (!trimmed) return
+  try {
+    await invoke('project_rename', { projectId: id, name: trimmed })
+    const project = projects.items.find((item) => item.id === id)
+    if (project) project.name = trimmed
+  } catch (error) {
+    pushToast(`Could not rename the project: ${String(error)}`, 'error', 'app')
+  }
+}
+
 export async function removeProject(id: number) {
   const project = projectById(id)
   const ok = await confirmDialog({

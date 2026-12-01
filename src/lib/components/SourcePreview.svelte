@@ -1,11 +1,17 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core'
   import { closePreview, ui } from '../stores/ui.svelte'
+  import { projects } from '../stores/projects.svelte'
   import { pushToast } from '../stores/toasts.svelte'
   import { focusTrap } from '../utils/focus'
   import Icon from './Icon.svelte'
 
   const citation = $derived(ui.preview)
+  const missing = $derived(
+    citation !== null &&
+      citation.projectId !== null &&
+      !projects.items.some((project) => project.id === citation.projectId),
+  )
 
   async function openFile() {
     if (!citation) return
@@ -44,7 +50,9 @@
     <h2>{citation.project}</h2>
     <p class="path">{citation.path}:{citation.locator}</p>
     <pre>{citation.text}</pre>
-    {#if citation.projectId}
+    {#if missing}
+      <p class="unavailable">Source no longer available.</p>
+    {:else if citation.projectId}
       <footer class="actions">
         <button type="button" class="btn" onclick={() => void openFile()}>Open file</button>
       </footer>
@@ -109,6 +117,15 @@
   h2 {
     margin: 0;
     font-size: var(--fs-lg);
+  }
+  .unavailable {
+    margin: 0;
+    padding: var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--fs-sm);
   }
   .path {
     margin: 0;

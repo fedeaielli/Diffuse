@@ -363,6 +363,18 @@ pub fn chat_set_top_k(
 }
 
 #[tauri::command]
+pub fn chat_move(
+    state: State<'_, Arc<AppState>>,
+    chat_id: i64,
+    project_id: Option<i64>,
+) -> Result<()> {
+    lock(&state.db)?
+        .set_chat_project(chat_id, project_id)
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
 pub fn chat_messages(state: State<'_, Arc<AppState>>, chat_id: i64) -> Result<Vec<StoredMessage>> {
     lock(&state.db)?
         .messages(chat_id)
@@ -557,6 +569,21 @@ pub fn project_add(state: State<'_, Arc<AppState>>, path: String) -> Result<Proj
         .map_err(|e| e.to_string())?;
     watcher::add(state.inner(), &project);
     Ok(project)
+}
+
+#[tauri::command]
+pub fn project_rename(
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+    name: String,
+) -> Result<()> {
+    let name = name.trim().to_string();
+    if name.is_empty() {
+        return Err("The project name is empty".into());
+    }
+    lock(&state.db)?
+        .rename_project(project_id, &name)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
