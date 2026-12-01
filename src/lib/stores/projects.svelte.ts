@@ -182,27 +182,9 @@ export async function stopIndex() {
   }
 }
 
-/// One listener for watcher runs, which have no Channel: they only report a
-/// start and an end, and the end reloads the tree.
+/// Watcher runs are silent: they only ask the UI to reload that project's tree.
 export async function listenIndexEvents() {
-  await listen<{ projectId: number; status: string; chunks: number }>(
-    'index-status',
-    (event) => {
-      const { projectId, status, chunks } = event.payload
-      if (status === 'start') {
-        indexState.status = 'indexing'
-        indexState.projectId = projectId
-        indexState.error = ''
-        indexState.done = 0
-        indexState.total = 0
-        indexState.startedAt = Date.now()
-        indexState.file = 'Watching for changes…'
-        return
-      }
-      if (indexState.projectId !== projectId) return
-      indexState.status = status === 'done' ? 'idle' : 'error'
-      indexState.chunks = chunks
-      void afterIndex()
-    },
-  )
+  await listen<{ projectId: number }>('index-files-changed', (event) => {
+    void loadFiles(event.payload.projectId)
+  })
 }

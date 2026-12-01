@@ -57,15 +57,8 @@ fn reindex(state: &AppState, project_id: i64) {
         }
         map.insert(project_id, cancel.clone());
     }
-    // The UI has no channel for a watcher run; the event is enough for the
-    // Stop button and the status bar.
-    let notify = |status: &str, chunks: usize| {
-        let _ = state.app.emit(
-            "index-status",
-            serde_json::json!({ "projectId": project_id, "status": status, "chunks": chunks }),
-        );
-    };
-    notify("start", 0);
+    // A watcher run must not touch the shared index status: that state belongs
+    // to manual runs only. Once the tree is refreshed, tell the UI to reload it.
     let result = (|| -> Result<(), String> {
         let config = state.config.lock().map_err(|_| "config lock poisoned")?.clone();
         let project = {
@@ -87,19 +80,22 @@ fn reindex(state: &AppState, project_id: i64) {
         };
         let mut db =
             Db::connect(&state.data_dir.join("diffuse.db")).map_err(|e| e.to_string())?;
-        let report = index_project(&mut db, &project, embedder.as_ref(), &options, &cancel, |_| {})
-            .map_err(|e| {
+        index_project(&mut db, &project, embedder.as_ref(), &options, &cancel, |_| {}).map_err(
+            |e| {
                 let _ = db.set_project_status(project_id, "error");
                 e.to_string()
-            })?;
-        notify("done", report.chunks);
+            },
+        )?;
+        let _ = state.app.emit(
+            "index-files-changed",
+            serde_json::json!({ "projectId": project_id }),
+        );
         Ok(())
     })();
     if let Ok(mut map) = state.index_cancels.lock() {
         map.remove(&project_id);
     }
     if let Err(error) = result {
-        notify("error", 0);
         tauri_plugin_log::log::error!(target: "app", "watcher reindex: {error}");
     }
 }
