@@ -178,13 +178,8 @@
             <p class="section-label">Available models</p>
             <div class="model-list">
               {#each filteredModels as model (model)}
-                <div class="item" class:current={model === currentModel}>
-                  <button type="button" class="choose" onclick={() => chooseModel(model)}>{model}</button>
-                  <button type="button" class="gear" aria-label="Settings for {model}"
-                    title="Model settings" onclick={() => openModelSettings(model)}>
-                    <Icon name="settings" size={14} />
-                  </button>
-                </div>
+                <button type="button" class="item" class:current={model === currentModel}
+                  onclick={() => chooseModel(model)}>{model}</button>
               {/each}
               {#if filteredModels.length === 0}
                 <p class="hint">{models.length ? 'No model matches.' : 'The provider returned no models.'}</p>
@@ -481,25 +476,12 @@
     display: flex;
     align-items: center;
     min-height: 32px;
-    padding: var(--sp-05) var(--sp-2);
-    border-radius: var(--r-sm);
-    color: var(--text);
-  }
-  .item:hover {
-    background: var(--surface-3);
-  }
-  .item.current {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-    color: var(--accent-fg);
-  }
-  .choose {
-    flex: 1;
-    min-width: 0;
     overflow: hidden;
-    padding: 0;
+    padding: var(--sp-05) var(--sp-2);
     border: 0;
+    border-radius: var(--r-sm);
     background: transparent;
-    color: inherit;
+    color: var(--text);
     font: inherit;
     font-family: var(--font-mono, monospace);
     font-size: var(--fs-sm);
@@ -508,23 +490,12 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .gear {
-    display: grid;
-    flex: 0 0 20px;
-    place-items: center;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    opacity: 0;
-    cursor: pointer;
+  .item:hover {
+    background: var(--surface-3);
   }
-  .item:hover .gear,
-  .item:focus-within .gear {
-    opacity: 1;
-  }
-  .gear:hover {
-    color: var(--text);
+  .item.current {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent-fg);
   }
   .send {
     display: grid;
