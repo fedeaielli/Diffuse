@@ -186,12 +186,11 @@
   .content.plain {
     white-space: pre-wrap;
   }
-  /* The question is an accent bubble; the answer a grey one, so the two read
-     as a conversation without turning the answer into a form field. */
+  /* The question carries one accent tint; the answer stays a grey bubble. */
   .user .content {
     width: auto;
     padding: var(--sp-2) var(--sp-3);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: color-mix(in srgb, var(--accent) 14%, var(--surface-1));
   }
@@ -305,6 +304,7 @@
     color: var(--muted);
     font-family: var(--font-mono, monospace);
     font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
   }
 
   /* Markdown, sanitized before it lands here. */
