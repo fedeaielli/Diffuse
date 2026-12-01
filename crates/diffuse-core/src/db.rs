@@ -993,7 +993,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.db");
         let mut writer = Db::open(&path).unwrap();
-        let mut reader = Db::connect(&path).unwrap();
+        let reader = Db::connect(&path).unwrap();
         let chat = writer.create_chat(None, "demo").unwrap();
         let user = writer
             .add_message(

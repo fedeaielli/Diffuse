@@ -419,7 +419,7 @@ fn run_turn(
         cancels.insert(chat_id, cancel.clone());
     }
     let result = (|| -> Result<()> {
-        let mut config = provider_settings(state, false)?;
+        let config = provider_settings(state, false)?;
         let retrieval = lock(&state.config)?.retrieval.clone();
         {
             let mut db = lock(&state.db)?;
