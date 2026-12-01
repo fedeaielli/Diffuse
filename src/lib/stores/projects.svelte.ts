@@ -152,7 +152,7 @@ export async function startIndex(projectId: number) {
           'app',
         )
       }
-      void afterIndex()
+      void afterIndex(projectId)
     } else {
       indexState.status = 'error'
       indexState.error = event.message
@@ -167,10 +167,9 @@ export async function startIndex(projectId: number) {
   }
 }
 
-async function afterIndex() {
-  const id = indexState.projectId
+async function afterIndex(projectId: number) {
   await loadProjects()
-  if (id !== null) await loadFiles(id)
+  await loadFiles(projectId)
 }
 
 export async function stopIndex() {
