@@ -56,10 +56,12 @@
         const phase = params.get('phase')
         if (phase === 'thinking' || phase === 'searching' || phase === 'processing' || phase === 'writing') chats.phase = phase
       }
-      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('projectmenu') === '1' || params.get('hover') || params.get('modelsettings') === '1' || params.get('toggle') === '1' || params.get('project') || params.get('projecttoggle') || params.get('tip') === '1' || params.get('send') === '1') {
+      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('projectmenu') === '1' || params.get('hover') || params.get('modelsettings') === '1' || params.get('toggle') === '1' || params.get('project') || params.get('projecttoggle') || params.get('tip') === '1' || params.get('send') === '1' || params.get('projectdots') === '1') {
         void (async () => {
           await new Promise((resolve) => setTimeout(resolve, 300))
-          if (params.get('send') === '1') {
+          if (params.get('projectdots') === '1') {
+            document.querySelector('.project-menu-btn')?.click()
+          } else if (params.get('send') === '1') {
             const textarea = document.querySelector('textarea')
             if (textarea) {
               textarea.value = 'Summarize this'

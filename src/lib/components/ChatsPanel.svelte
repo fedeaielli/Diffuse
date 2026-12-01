@@ -34,7 +34,6 @@
   const items = $derived(globalChats().filter((chat) => chat.title.toLowerCase().includes(query.trim().toLowerCase())))
   // shortcut: first 100 chats only; swap for virtualization if scroll stutters.
   const visible = $derived(items.slice(0, limit))
-  const busy = $derived(indexState.status === 'indexing')
 
   $effect(() => {
     query
@@ -214,6 +213,18 @@
                   <span class="count">{chatsHere.length}</span>
                 </button>
               {/if}
+              <button
+                type="button"
+                class="project-menu-btn"
+                aria-label="Project actions for {project.name}"
+                title="Project actions"
+                onclick={(event) => {
+                  const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                  openProjectMenu(project.id, project.name, rect.right, rect.bottom)
+                }}
+              >
+                <Icon name="ellipsis" size={16} />
+              </button>
             </div>
             {#if expanded(project.id)}
               <ul class="chat-list">
@@ -347,9 +358,6 @@
     <p class="ctx-title" title={projectMenu.name}>{projectMenu.name}</p>
     <button type="button" role="menuitem" onclick={() => { void createChat(projectMenu!.id); projectMenu = null }}>
       <Icon name="square-pen" size={16} /> New chat
-    </button>
-    <button type="button" role="menuitem" disabled={busy} onclick={() => { void startIndex(projectMenu!.id); projectMenu = null }}>
-      <Icon name="refresh-cw" size={16} /> Reindex
     </button>
     <button type="button" role="menuitem" onclick={() => { startProjectRename(projectMenu!.id, projectMenu!.name); projectMenu = null }}>
       <Icon name="pencil" size={16} /> Rename
@@ -525,6 +533,20 @@
     font-size: var(--fs-sm);
     text-align: left;
     cursor: pointer;
+  }
+  .project-menu-btn {
+    display: grid;
+    flex: 0 0 24px;
+    place-items: center;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .project-menu-btn:hover {
+    color: var(--text);
   }
   .chevron-btn {
     display: grid;
