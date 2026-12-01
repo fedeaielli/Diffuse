@@ -40,16 +40,19 @@
       const screen = params.get('screen')
       if (screen) { ui.settingsOpen = true; ui.settingsTab = screen }
       if (params.get('view') === 'files') { ui.filesOpen = true; ui.modelsOpen = false }
+
       if (params.get('stream') === '1') {
         chats.streamingIds = [1]
         if (params.get('stopping') === '1') chats.stoppingIds = [1]
         const phase = params.get('phase')
         if (phase === 'thinking' || phase === 'searching' || phase === 'processing' || phase === 'writing') chats.phase = phase
       }
-      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('toggle') === '1') {
+      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('toggle') === '1' || params.get('project')) {
         void (async () => {
           await new Promise((resolve) => setTimeout(resolve, 300))
-          if (params.get('attach') === '1') {
+          if (params.get('project')) {
+            ui.projectPageId = Number(params.get('project'))
+          } else if (params.get('attach') === '1') {
             document.querySelector('button[aria-label="Attach a file"]')?.click()
           } else if (params.get('picker') === '1') {
             document.querySelector('button[aria-label="Choose model"]')?.click()

@@ -24,6 +24,7 @@ export const ui = $state({
   accent: '#0078d4',
   preview: null as Citation | null,
   filePreview: null as { projectId: number; relPath: string } | null,
+  projectPageId: null as number | null,
 })
 
 export function toggleSidebar() {

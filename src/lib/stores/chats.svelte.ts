@@ -138,6 +138,7 @@ export async function loadChats() {
 
 export async function selectChat(id: number) {
   chats.activeId = id
+  ui.projectPageId = null
   chats.error = ''
   // The drawer exists to pick a chat; picking one gets out of the way.
   if (ui.narrow) ui.sidebarOpen = false
@@ -163,6 +164,7 @@ export async function createChat(projectId: number | null = null): Promise<Chat 
     const chat = await invoke<Chat>('chat_create', { projectId, title: 'New chat' })
     chats.items.unshift(chat)
     chats.activeId = chat.id
+    ui.projectPageId = null
     chats.messages = []
     chats.sources = []
     chats.citations = []

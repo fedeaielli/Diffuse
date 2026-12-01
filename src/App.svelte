@@ -4,6 +4,7 @@
   import TitleBar from './lib/components/TitleBar.svelte'
   import Sidebar from './lib/components/Sidebar.svelte'
   import ChatView from './lib/components/ChatView.svelte'
+  import ProjectPage from './lib/components/ProjectPage.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
   import Settings from './lib/components/Settings.svelte'
   import Toasts from './lib/components/Toasts.svelte'
@@ -285,7 +286,11 @@
       {/if}
 
       <div class="chat-panel">
-        <ChatView />
+        {#if ui.projectPageId !== null}
+          <ProjectPage projectId={ui.projectPageId} />
+        {:else}
+          <ChatView />
+        {/if}
       </div>
 
       {#if ui.narrow && ui.sidebarOpen}

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import FilesPanel from './FilesPanel.svelte'
   import RightPanel from './RightPanel.svelte'
   import Icon from './Icon.svelte'
   import {
@@ -26,6 +25,7 @@
   let limit = $state(100)
   let menu = $state<{ id: number; title: string; x: number; y: number } | null>(null)
   let projectsRow = $state<HTMLButtonElement>()
+  let showAll = $state(false)
 
   // shortcut: titles only; message bodies need a dedicated backend FTS command.
   const items = $derived(globalChats().filter((chat) => chat.title.toLowerCase().includes(query.trim().toLowerCase())))
@@ -66,6 +66,11 @@
 
   function expanded(id: number) {
     return settings.value.ui.expandedProjects.includes(id)
+  }
+
+  function openProject(id: number) {
+    projects.activeId = id
+    ui.projectPageId = id
   }
 
   function toggleProject(id: number) {
@@ -139,14 +144,22 @@
             <div class="project-row">
               <button
                 type="button"
-                class="folder child"
+                class="chevron-btn"
                 aria-expanded={expanded(project.id)}
-                title={project.path}
+                aria-label="Toggle {project.name}"
                 onclick={() => toggleProject(project.id)}
               >
                 <span class="chevron" class:closed={!expanded(project.id)} aria-hidden="true">
                   <Icon name="chevron-right" size={16} />
                 </span>
+              </button>
+              <button
+                type="button"
+                class="folder child"
+                class:active={ui.projectPageId === project.id}
+                title={project.path}
+                onclick={() => openProject(project.id)}
+              >
                 <Icon name="folder" size={16} />
                 <span class="name">{project.name}</span>
                 <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
@@ -184,13 +197,17 @@
               </span>
             </div>
             {#if expanded(project.id)}
-              {#if projects.activeId === project.id}
-                <FilesPanel projectId={project.id} />
-              {/if}
               <ul class="chat-list">
-                {#each chatsHere as chat (chat.id)}
+                {#each showAll ? chatsHere : chatsHere.slice(0, 8) as chat (chat.id)}
                   {@render chatRow(chat)}
                 {/each}
+                {#if !showAll && chatsHere.length > 8}
+                  <li>
+                    <button type="button" class="row add" onclick={() => { showAll = true }}>
+                      <span class="name">Show all chats</span>
+                    </button>
+                  </li>
+                {/if}
               </ul>
             {/if}
           </li>
@@ -210,7 +227,7 @@
 </details>
 
 <section class="globals group">
-  <p class="date">Chats</p>
+  <p class="date">Recent chats</p>
   <div class="head">
     <label class="search">
       <Icon name="search" size={16} />
@@ -219,7 +236,7 @@
   </div>
   {#if visible.length === 0}
     <div class="empty">
-      <p class="hint">Chats that search every project will appear here.</p>
+      <p class="hint">Chats without a project. Attach files to ask about them.</p>
     </div>
   {:else}
     {#each groups as group (group.label)}
@@ -457,8 +474,23 @@
     text-align: left;
     cursor: pointer;
   }
+  .chevron-btn {
+    display: grid;
+    flex: 0 0 20px;
+    place-items: center;
+    min-height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
   .folder.child {
-    padding-left: calc(var(--sp-1) + var(--sp-3));
+    padding-left: 0;
+  }
+  .folder.child.active {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent-fg);
   }
   .chevron {
     display: grid;
