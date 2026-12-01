@@ -56,10 +56,17 @@
         const phase = params.get('phase')
         if (phase === 'thinking' || phase === 'searching' || phase === 'processing' || phase === 'writing') chats.phase = phase
       }
-      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('projectmenu') === '1' || params.get('hover') || params.get('modelsettings') === '1' || params.get('toggle') === '1' || params.get('project')) {
+      if (params.get('focus') === '1' || params.get('attach') === '1' || params.get('picker') === '1' || params.get('search') === '1' || params.get('orbclick') === '1' || params.get('menu') === '1' || params.get('projectmenu') === '1' || params.get('hover') || params.get('modelsettings') === '1' || params.get('toggle') === '1' || params.get('project') || params.get('projecttoggle')) {
         void (async () => {
           await new Promise((resolve) => setTimeout(resolve, 300))
-          if (params.get('project')) {
+          if (params.get('projecttoggle')) {
+            const name = document.querySelector('.project-row .folder')
+            const clicks = Number(params.get('projecttoggle'))
+            for (let i = 0; i < clicks; i += 1) {
+              name?.click()
+              await new Promise((resolve) => setTimeout(resolve, 100))
+            }
+          } else if (params.get('project')) {
             ui.projectPageId = Number(params.get('project'))
           } else if (params.get('modelsettings') === '1') {
             document.querySelector('button[aria-label^="Choose model"]')?.click()

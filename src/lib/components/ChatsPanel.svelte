@@ -66,9 +66,16 @@
     return settings.value.ui.expandedProjects.includes(id)
   }
 
-  function openProject(id: number) {
+  function toggleProjectPanel(id: number) {
     projects.activeId = id
-    ui.projectPageId = id
+    if (ui.projectPageId === id) {
+      ui.projectPageId = null
+      settings.value.ui.expandedProjects = [id]
+    } else {
+      ui.projectPageId = id
+      settings.value.ui.expandedProjects = []
+    }
+    saveSettingsSoon()
   }
 
   function openProjectMenu(id: number, name: string, x: number, y: number) {
@@ -186,7 +193,7 @@
                   class="folder child"
                   class:active={ui.projectPageId === project.id}
                   title={project.path}
-                  onclick={() => openProject(project.id)}
+                  onclick={() => toggleProjectPanel(project.id)}
                   oncontextmenu={(event) => {
                     event.preventDefault()
                     openProjectMenu(project.id, project.name, event.clientX, event.clientY)
