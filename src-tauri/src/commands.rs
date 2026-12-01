@@ -897,6 +897,13 @@ pub fn file_open(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+pub fn open_url(app: AppHandle, url: String) -> Result<()> {
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DataStats {

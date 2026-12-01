@@ -79,6 +79,7 @@ pub fn run() {
             commands::chat_export,
             commands::file_attach,
             commands::file_open,
+            commands::open_url,
             commands::data_stats,
             commands::settings_export,
             commands::data_reset,

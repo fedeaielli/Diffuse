@@ -149,7 +149,7 @@
   )
 </script>
 
-<div class="group">
+<section class="section">
   <h3>Provider</h3>
   <div class="row">
     <div class="field">
@@ -211,9 +211,9 @@
   {#if latency !== null}
     <p class="note">Listed {models.length} models in {latency} ms.</p>
   {/if}
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>API key</h3>
   <p class="note">
     {hasKey ? 'A key is stored.' : 'No key stored. Local providers often need none.'}
@@ -240,9 +240,9 @@
     The key is written once and never read back into this window. If the OS keyring is unavailable it
     is kept in a 0600 file.
   </p>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Embedding model</h3>
   <p class="note">
     multilingual-e5-small int8 · 118 MB · {model?.ready ? 'downloaded' : 'not downloaded'}
@@ -270,16 +270,23 @@
   <p class="note">
     Without the model, answers fall back to keyword search and the chat says so.
   </p>
-</div>
+</section>
 
 <style>
-  .group + .group {
-    margin-top: var(--sp-4);
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    width: 100%;
+  }
+  .section + .section {
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--divider);
   }
   h3 {
-    margin: 0 0 var(--sp-2);
+    margin: 0;
     color: var(--accent-fg);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 500;
   }
   .row {

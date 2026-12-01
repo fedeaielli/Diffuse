@@ -43,7 +43,7 @@
   const mb = (bytes: number) => Math.round(bytes / (1024 * 1024))
 </script>
 
-<div class="group">
+<section class="section">
   <h3>Watcher</h3>
   <label class="check">
     <Check bind:checked={settings.value.indexing.watch} onchange={changed} />
@@ -65,9 +65,9 @@
       />
     </label>
   </div>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Chunks</h3>
   <div class="row">
     <label class="field">
@@ -106,9 +106,9 @@
     </label>
   </div>
   <p class="note">A chunk never exceeds 480 raw e5 tokens. Reindex to apply a change.</p>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Limits</h3>
   <div class="row">
     <label class="field">
@@ -138,9 +138,9 @@
       />
     </label>
   </div>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Exclusions</h3>
   <label class="field">
     <span>One path fragment per line</span>
@@ -153,9 +153,9 @@
     ></textarea>
   </label>
   <p class="note">.git, node_modules, target and dist are always skipped.</p>
-</div>
+</section>
 
-<div class="group">
+<section class="section">
   <h3>Reindex</h3>
   <div class="row">
     <button type="button" class="btn" disabled={busy} onclick={() => void reindexAll()}>
@@ -168,16 +168,23 @@
       </span>
     {/if}
   </div>
-</div>
+</section>
 
 <style>
-  .group + .group {
-    margin-top: var(--sp-4);
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-3);
+    width: 100%;
+  }
+  .section + .section {
+    padding-top: var(--sp-3);
+    border-top: 1px solid var(--divider);
   }
   h3 {
-    margin: 0 0 var(--sp-2);
+    margin: 0;
     color: var(--accent-fg);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     font-weight: 500;
   }
   .row {
