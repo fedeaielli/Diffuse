@@ -30,16 +30,6 @@
       <Icon name="search" size={16} />
       <span>Search</span>
     </button>
-    <button
-      type="button"
-      class="link"
-      class:active={ui.filesOpen}
-      aria-expanded={ui.filesOpen}
-      onclick={() => { ui.filesOpen = !ui.filesOpen; ui.modelsOpen = false }}
-    >
-      <Icon name="file-text" size={16} />
-      <span>Files</span>
-    </button>
   </nav>
   <div class="scroll">
     <details class="models" bind:open={ui.modelsOpen}>
@@ -128,10 +118,6 @@
     background: var(--accent);
     color: var(--on-accent);
     font-weight: 500;
-  }
-  .link.active {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-    color: var(--accent-fg);
   }
   .link > span:first-of-type,
   .models summary > span:first-of-type,

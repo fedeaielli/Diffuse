@@ -191,6 +191,10 @@
     color: var(--on-accent);
   }
   kbd {
+    padding: var(--sp-05) var(--sp-1);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
     color: var(--muted);
     font-family: var(--font-mono, monospace);
     font-size: var(--fs-2xs);

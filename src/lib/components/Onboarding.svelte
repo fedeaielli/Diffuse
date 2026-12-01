@@ -20,7 +20,7 @@
   use:focusTrap
 >
   <header>
-    <h2 id="onboarding-title">Welcome to Diffuse</h2>
+    <h2 id="onboarding-title">Set up your local index</h2>
     <p class="note">
       Everything stays on this machine: the index, the answers and the settings. A model
       provider is the only thing that may leave it.

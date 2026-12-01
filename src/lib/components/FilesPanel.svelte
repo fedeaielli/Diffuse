@@ -29,7 +29,6 @@
   const busy = $derived(indexState.status === 'indexing')
 </script>
 
-<p class="date group">Files</p>
 {#if projects.items.length === 0}
   <div class="empty">
     <p class="title">No projects yet</p>
@@ -69,12 +68,6 @@
 {/if}
 
 <style>
-  .date {
-    margin: var(--sp-2) var(--sp-2) var(--sp-1);
-    color: var(--muted);
-    font-size: var(--fs-2xs);
-    font-weight: 500;
-  }
   .empty {
     padding: var(--sp-4) var(--sp-3);
     color: var(--muted);

@@ -24,9 +24,18 @@
   const suggestions = $derived(
     suggestionsFor(scopeProject ? (projects.files[scopeProject.id] ?? []) : []),
   )
+  const indexedFiles = $derived(
+    (scopeProject ? [scopeProject] : projects.items).reduce(
+      (total, project) =>
+        total + (projects.files[project.id] ?? []).filter((file) => file.status === 'indexed').length,
+      0,
+    ),
+  )
 
   $effect(() => {
-    if (scopeProject && !projects.files[scopeProject.id]) void loadFiles(scopeProject.id)
+    for (const project of scopeProject ? [scopeProject] : projects.items) {
+      if (!projects.files[project.id]) void loadFiles(project.id)
+    }
   })
 
   $effect(() => {
@@ -69,6 +78,7 @@
           <circle cx="12" cy="12" r="9" />
         </svg>
         <p class="title">Ask your files</p>
+        <p class="fact">{indexedFiles} indexed files</p>
         <p class="hint">
           {chats.items.length === 0
             ? 'Type a question to start a global chat. Answers cite the file and line or PDF page they come from.'
@@ -200,6 +210,12 @@
     margin: 0;
     color: var(--text);
     font-size: var(--fs-xl);
+  }
+  .fact {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-md);
+    font-variant-numeric: tabular-nums;
   }
   .hint {
     max-width: 34rem;

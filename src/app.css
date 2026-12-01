@@ -72,7 +72,7 @@
 
   /* rem, not px: the small end of the scale must follow the user's base size,
      or a 10 px badge stays 10 px while the rest of the window grows. */
-  --fs-2xs: 0.625rem;
+  --fs-2xs: 0.6875rem;
   --fs-xs: 0.6875rem;
   --fs-sm: 0.78125rem;
   --fs-md: 0.875rem;

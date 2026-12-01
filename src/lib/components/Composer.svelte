@@ -488,6 +488,10 @@
     color: var(--text);
     cursor: pointer;
   }
+  .send:hover:not(:disabled) {
+    border-color: var(--accent-fg);
+    background: var(--surface-3);
+  }
   .send.stop {
     background: var(--surface-3);
     color: var(--text);
