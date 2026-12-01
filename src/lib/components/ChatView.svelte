@@ -10,6 +10,7 @@
   const activeChat = $derived(getActiveChat())
   const activeProject = $derived(getActiveProject())
   const hasMessages = $derived(chats.messages.length > 0)
+  const isGlobal = $derived(!activeChat || activeChat.projectId === null)
   let scroller: HTMLDivElement | null = $state(null)
   let atBottom = $state(true)
 
@@ -76,12 +77,14 @@
           <circle cx="12" cy="12" r="5.6" />
           <circle cx="12" cy="12" r="9" />
         </svg>
-        <p class="title">Ask your files</p>
-        <p class="fact">{indexedFiles} indexed files</p>
+        <p class="title">{isGlobal ? 'Ask anything' : 'Ask your files'}</p>
+        {#if !isGlobal}
+          <p class="fact">{indexedFiles} indexed files</p>
+        {/if}
         <p class="hint">
-          {chats.items.length === 0
-            ? 'Type a question to start a global chat. Answers cite the file and line or PDF page they come from.'
-            : 'Every answer cites the source it came from.'}
+          {isGlobal
+            ? 'A global chat has no project knowledge. Attach a file to ask about it.'
+            : 'Answers cite the file and line or PDF page they come from.'}
         </p>
       </div>
     {:else}
@@ -99,7 +102,7 @@
     <p class="banner" role="alert">{chats.error}</p>
   {/if}
 
-  <Composer {suggestions} />
+  <Composer suggestions={isGlobal ? [] : suggestions} />
 </section>
 
 <SourcePreview />

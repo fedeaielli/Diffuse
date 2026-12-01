@@ -3,7 +3,7 @@
   import ChatsPanel from './ChatsPanel.svelte'
   import Icon from './Icon.svelte'
   import { ui, openSettings } from '../stores/ui.svelte'
-  import { newChatForScope } from '../stores/chats.svelte'
+  import { newGlobalChat } from '../stores/chats.svelte'
   import { settings } from '../stores/settings.svelte'
 </script>
 
@@ -12,7 +12,7 @@
     <span class="brand">Diffuse</span>
   </div>
   <nav class="actions" aria-label="Sidebar actions">
-    <button type="button" class="link primary" onclick={() => void newChatForScope()}>
+    <button type="button" class="link primary" onclick={() => void newGlobalChat()}>
       <Icon name="square-pen" size={16} />
       <span>New chat</span>
     </button>

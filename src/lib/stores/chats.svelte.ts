@@ -369,9 +369,9 @@ async function finish(chatId: number) {
   await loadChats()
 }
 
-/// A new chat inherits the current chat's scope, or is global.
-export async function newChatForScope() {
-  return createChat(getActiveChat()?.projectId ?? null)
+/// A new chat from the top action is isolated: no project, no retrieval.
+export async function newGlobalChat() {
+  return createChat(null)
 }
 
 export async function askAboutFile(projectId: number, relPath: string) {

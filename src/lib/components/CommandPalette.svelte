@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { addProject, getActiveProject, startIndex } from '../stores/projects.svelte'
-  import { newChatForScope } from '../stores/chats.svelte'
+  import { newGlobalChat } from '../stores/chats.svelte'
   import { openSettings, ui } from '../stores/ui.svelte'
   import { focusTrap } from '../utils/focus'
 
@@ -14,7 +14,7 @@
   const project = $derived(getActiveProject())
 
   const commands = $derived<Command[]>([
-    { label: 'New chat', hint: 'Ctrl+N', run: () => newChatForScope() },
+    { label: 'New global chat', hint: 'Ctrl+N', run: () => newGlobalChat() },
     { label: 'Add project…', hint: 'folder', run: () => addProject() },
     ...(project
       ? [

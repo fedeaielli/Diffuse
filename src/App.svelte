@@ -14,7 +14,7 @@
   import { ui, toggleSidebar, openSettings } from './lib/stores/ui.svelte'
   import { loadSettings, saveSettingsSoon, settings } from './lib/stores/settings.svelte'
   import { invoke } from '@tauri-apps/api/core'
-  import { chats, loadChats, newChatForScope, selectChat, stopStreaming } from './lib/stores/chats.svelte'
+  import { chats, loadChats, newGlobalChat, selectChat, stopStreaming } from './lib/stores/chats.svelte'
   import { getActiveProject, listenIndexEvents, loadProjects, startIndex } from './lib/stores/projects.svelte'
   import { indexState } from './lib/stores/index.svelte'
   import { applyTheme, applyAccent } from './lib/utils/themes'
@@ -156,7 +156,7 @@
     }
     if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') {
       e.preventDefault()
-      if (!e.repeat) void newChatForScope()
+      if (!e.repeat) void newGlobalChat()
       return
     }
     if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r') {
