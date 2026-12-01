@@ -625,6 +625,21 @@ impl Db {
         Ok(())
     }
 
+    /// Every distinct attachment path ever used in this chat, oldest first.
+    pub fn attachments(&self, chat_id: i64) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for message in self.messages(chat_id)? {
+            let Some(raw) = message.attachments_json else { continue };
+            let Ok(paths) = serde_json::from_str::<Vec<String>>(&raw) else { continue };
+            for path in paths {
+                if !out.contains(&path) {
+                    out.push(path);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     pub fn messages(&self, chat_id: i64) -> Result<Vec<StoredMessage>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, chat_id, role, content, reasoning, created_at, model,

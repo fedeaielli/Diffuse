@@ -21,6 +21,16 @@
   const duration = $derived(
     message.durationMs === null ? '' : formatDuration(message.durationMs),
   )
+  const attachments = $derived.by(() => {
+    if (!message.attachmentsJson) return []
+    try {
+      return (JSON.parse(message.attachmentsJson) as string[]).map(
+        (path) => path.split(/[\\/]/).at(-1) ?? path,
+      )
+    } catch {
+      return []
+    }
+  })
   const tps = $derived(
     message.tokensOut && message.durationMs && message.durationMs >= 500 && !message.error
       ? Math.round(message.tokensOut / (message.durationMs / 1000))
@@ -102,6 +112,13 @@
   <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
   {#if isUser}
     <div class="content plain">{message.content}</div>
+    {#if attachments.length}
+      <div class="attachments">
+        {#each attachments as name (name)}
+          <span class="attachment"><Icon name="file-text" size={12} />{name}</span>
+        {/each}
+      </div>
+    {/if}
   {:else}
     {#if streaming && phase}
       <button type="button" class="pending" aria-expanded={reasoningOpen}
@@ -191,6 +208,26 @@
   }
   .content.plain {
     white-space: pre-wrap;
+  }
+  .attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--sp-1);
+  }
+  .attachment {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-05);
+    max-width: 100%;
+    overflow: hidden;
+    padding: var(--sp-05) var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   /* The question carries one accent tint; the answer stays a grey bubble. */
   .user .content {
