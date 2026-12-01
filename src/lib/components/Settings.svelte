@@ -469,7 +469,7 @@
   .btn {
     height: 32px;
     padding: 0 var(--sp-3);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text);
@@ -571,7 +571,7 @@
     height: 24px;
     margin: var(--sp-0) 0;
     padding: 0;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--swatch-color);
     cursor: pointer;

@@ -136,7 +136,7 @@
   }
   .btn {
     padding: var(--sp-1) var(--sp-3);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text);

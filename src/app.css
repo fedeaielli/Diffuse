@@ -209,7 +209,7 @@ button {
   box-sizing: border-box;
   height: 32px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-2);
   color: var(--text);
@@ -303,14 +303,14 @@ select {
   box-sizing: border-box;
   height: 32px;
   padding: 0 var(--sp-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-0);
   color: inherit;
   font: inherit;
 }
 textarea {
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--surface-0);
   color: inherit;
@@ -328,6 +328,7 @@ textarea {
 
 /* One focus ring everywhere; the editor draws its own. */
 :where(button, [role='button'], a, input, select, textarea, summary, [tabindex]):focus-visible {
+  border-color: var(--border-strong);
   outline: var(--focus-ring);
   outline-offset: -2px;
 }

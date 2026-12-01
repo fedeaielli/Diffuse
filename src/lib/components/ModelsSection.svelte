@@ -337,7 +337,7 @@
     box-sizing: border-box;
     height: 32px;
     padding: 0 var(--sp-2);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text);
@@ -351,7 +351,7 @@
   .btn {
     height: 32px;
     padding: 0 var(--sp-3);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text);

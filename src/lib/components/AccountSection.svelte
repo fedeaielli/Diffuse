@@ -102,7 +102,7 @@
     <span>Initials</span>
     <input maxlength="2" bind:value={profile.initials} oninput={changed} class="short" />
   </label>
-  <p class="note">No account and no telemetry: just the name and initials the rail shows.</p>
+  <p class="note">No account and no telemetry: just a name and initials.</p>
 </section>
 
 <section class="section">
@@ -194,7 +194,7 @@
     width: min(340px, 100%);
     height: 32px;
     padding: 0 var(--sp-2);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text);
@@ -219,7 +219,7 @@
   .btn {
     height: 32px;
     padding: 0 var(--sp-3);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-2);
     color: var(--text);
