@@ -64,6 +64,7 @@ export function tip(node: HTMLElement, text: Tip | undefined) {
       el.textContent = label.label
       if (label.shortcut) {
         const kbd = document.createElement('kbd')
+        kbd.className = 'keycap'
         kbd.textContent = label.shortcut
         el.append(' ', kbd)
       }

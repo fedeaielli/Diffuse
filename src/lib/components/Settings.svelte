@@ -137,7 +137,7 @@
             tabindex={ui.settingsTab === tab.id ? 0 : -1}
             onclick={() => (ui.settingsTab = tab.id)}
           >
-            <Icon name={tab.icon} size="1em" />
+            <Icon name={tab.icon} size={16} />
             <span>{tab.label}</span>
           </button>
         {/each}

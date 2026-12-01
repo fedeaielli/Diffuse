@@ -129,7 +129,7 @@
           }}
         >
           <span class="label">{command.label}</span>
-          {#if command.hint}<kbd>{command.hint}</kbd>{/if}
+          {#if command.hint}<kbd class="keycap">{command.hint}</kbd>{/if}
         </button>
       </li>
     {:else}
@@ -202,15 +202,6 @@
   .item.selected {
     background: var(--accent);
     color: var(--on-accent);
-  }
-  kbd {
-    padding: var(--sp-05) var(--sp-1);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    background: var(--surface-2);
-    color: var(--muted);
-    font-family: var(--font-mono, monospace);
-    font-size: var(--fs-2xs);
   }
   .item.selected kbd {
     color: color-mix(in srgb, var(--on-accent) 75%, transparent);

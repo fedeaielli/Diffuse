@@ -215,7 +215,7 @@
       {:else}
         <button type="button" class="send" aria-label="Send" title="Send" disabled={!text.trim()}
           onclick={submit}>
-          <Icon name="circle-arrow-up" size={18} />
+          <Icon name="circle-arrow-up" size={16} />
         </button>
       {/if}
     </div>

@@ -115,7 +115,7 @@
     {#if attachments.length}
       <div class="attachments">
         {#each attachments as name (name)}
-          <span class="attachment"><Icon name="file-text" size={12} />{name}</span>
+          <span class="attachment"><Icon name="file-text" size={16} />{name}</span>
         {/each}
       </div>
     {/if}
@@ -129,7 +129,7 @@
     {:else if message.reasoning}
       <button type="button" class="reasoning-toggle" aria-expanded={reasoningOpen}
         aria-label="Toggle reasoning" onclick={() => { reasoningOpen = !reasoningOpen }}>
-        <Icon name="scroll-text" size={14} />
+        <Icon name="scroll-text" size={16} />
         <span>Reasoning</span>
       </button>
     {/if}

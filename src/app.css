@@ -386,9 +386,9 @@ textarea {
   white-space: nowrap;
   pointer-events: none;
 }
-.gitpad-tip kbd {
+.keycap {
   padding: var(--sp-05) var(--sp-1);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--r-sm);
   background: var(--surface-2);
   color: var(--muted);
