@@ -30,6 +30,7 @@
       import { DEFAULT_CONFIG } from '/src/lib/utils/config.ts'
       import { ui } from '/src/lib/stores/ui.svelte'
       import { chats } from '/src/lib/stores/chats.svelte'
+      import { indexState } from '/src/lib/stores/index.svelte'
 
       const params = new URLSearchParams(location.search)
       const mode = params.get('data') || 'demo'
@@ -37,6 +38,14 @@
       if (params.get('rtl') === '1') document.documentElement.dir = 'rtl'
       if (params.get('zoom') === '2') DEFAULT_CONFIG.appearance.uiFontSize = 32
       if (params.get('models') === '1') ui.modelsOpen = true
+      if (params.get('indexing') === '1') {
+        indexState.status = 'indexing'
+        indexState.projectId = 1
+        indexState.done = 3
+        indexState.total = 10
+        indexState.file = 'notes/intro.md'
+        indexState.startedAt = Date.now()
+      }
       const screen = params.get('screen')
       if (screen) { ui.settingsOpen = true; ui.settingsTab = screen }
       if (params.get('view') === 'files') { ui.filesOpen = true; ui.modelsOpen = false }

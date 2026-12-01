@@ -200,7 +200,10 @@
                 >
                   <Icon name="folder" size={16} />
                   <span class="name">{project.name}</span>
-                  <span class="dot" class:busy={project.status === 'indexing'} class:err={project.status === 'error'}></span>
+                  <span class="dot"
+                    class:busy={projects.activeId === project.id && indexState.status === 'indexing'}
+                    class:err={projects.activeId === project.id && indexState.status === 'error'}
+                  ></span>
                   <span class="count">{chatsHere.length}</span>
                 </button>
               {/if}
