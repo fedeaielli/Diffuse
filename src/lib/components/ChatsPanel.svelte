@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import FilesPanel from './FilesPanel.svelte'
+  import RightPanel from './RightPanel.svelte'
   import Icon from './Icon.svelte'
   import {
     chats,
@@ -182,6 +184,24 @@
   {/if}
 </section>
 
+<details class="files group" bind:open={ui.filesOpen}>
+  <summary>
+    <Icon name="folder" size={16} />
+    <span>Files</span>
+    <Icon name="chevron-down" size={16} class={!ui.filesOpen ? 'closed' : ''} />
+  </summary>
+  <FilesPanel />
+</details>
+
+<details class="models group" bind:open={ui.modelsOpen}>
+  <summary>
+    <Icon name="cpu" size={16} />
+    <span>Models</span>
+    <Icon name="chevron-down" size={16} class={!ui.modelsOpen ? 'closed' : ''} />
+  </summary>
+  <RightPanel />
+</details>
+
 <section class="globals group">
   <p class="date">Chats</p>
   <div class="head">
@@ -344,10 +364,45 @@
     color: var(--muted);
   }
   .group {
-    margin: var(--sp-1);
-    padding: var(--sp-1);
+    margin: var(--sp-2) var(--sp-1);
+    padding: var(--sp-2);
     border-radius: var(--r-md);
     background: var(--surface-2);
+  }
+  .files summary,
+  .models summary {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: 32px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-sm);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    list-style: none;
+    cursor: pointer;
+  }
+  .files summary::-webkit-details-marker,
+  .models summary::-webkit-details-marker {
+    display: none;
+  }
+  .files summary:hover,
+  .models summary:hover {
+    background: var(--surface-1);
+    color: var(--text);
+  }
+  .files[open] summary,
+  .models[open] summary {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent-fg);
+  }
+  .files summary > span:first-of-type,
+  .models summary > span:first-of-type {
+    flex: 1;
+  }
+  .files :global(.closed),
+  .models :global(.closed) {
+    transform: rotate(-90deg);
   }
   .group-head {
     display: flex;
@@ -379,21 +434,23 @@
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--sp-1);
+    gap: var(--sp-05);
+    min-height: 32px;
     padding-right: var(--sp-1);
     border-radius: var(--r-sm);
   }
   .project-row:hover,
   .project-row:focus-within {
-    background: var(--surface-2);
+    background: var(--surface-1);
   }
   .folder {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: var(--sp-1);
+    gap: var(--sp-05);
     min-width: 0;
-    padding: var(--sp-1) var(--sp-1);
+    min-height: 32px;
+    padding: var(--sp-05) var(--sp-1);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -504,15 +561,16 @@
   }
   .item:hover,
   .item:focus-within {
-    background: var(--surface-2);
+    background: var(--surface-1);
   }
   .row {
     display: flex;
     flex: 1;
     align-items: center;
-    gap: var(--sp-1);
+    gap: var(--sp-05);
     min-width: 0;
-    padding: var(--sp-1) var(--sp-2);
+    min-height: 32px;
+    padding: var(--sp-05) var(--sp-2);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
