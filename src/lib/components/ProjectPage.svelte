@@ -34,7 +34,9 @@
 
   <div class="scroll">
     <div class="column">
-      <Composer projectId={projectId} />
+      <div class="prompt">
+        <Composer projectId={projectId} />
+      </div>
 
     <section class="group">
       <h2>Recent chats</h2>
@@ -60,7 +62,7 @@
       <FilesPanel {projectId} />
     </section>
 
-    <section class="group">
+    <section class="index">
       <h2>Index</h2>
       <dl>
         <dt>Status</dt>
@@ -138,9 +140,24 @@
     max-width: 52rem;
     margin: 0 auto;
   }
+  .prompt {
+    margin: 0 0 var(--sp-4);
+    padding: var(--sp-2);
+    border: 1px solid var(--accent);
+    border-radius: var(--r-md);
+    background: var(--surface-1);
+  }
+  .prompt :global(.field) {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
   .column :global(.composer) {
     max-width: 100%;
     width: 100%;
+    margin: 0;
+    padding: 0;
   }
   .group {
     max-width: 100%;
@@ -148,7 +165,12 @@
     padding: var(--sp-3);
     border: 1px solid var(--border);
     border-radius: var(--r-md);
-    background: var(--surface-1);
+    background: linear-gradient(180deg, var(--surface-2), var(--surface-1));
+  }
+  .index {
+    margin: 0 0 var(--sp-4);
+    padding: var(--sp-3);
+    background: transparent;
   }
   .chats {
     margin: 0;
