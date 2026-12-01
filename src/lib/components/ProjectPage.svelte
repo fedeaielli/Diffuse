@@ -33,7 +33,8 @@
   </header>
 
   <div class="scroll">
-    <Composer projectId={projectId} />
+    <div class="column">
+      <Composer projectId={projectId} />
 
     <section class="group">
       <h2>Recent chats</h2>
@@ -81,6 +82,7 @@
         {/if}
       </div>
     </section>
+    </div>
   </div>
 </section>
 
@@ -132,8 +134,16 @@
     overflow-y: auto;
     padding: var(--sp-4);
   }
+  .column {
+    max-width: 52rem;
+    margin: 0 auto;
+  }
+  .column :global(.composer) {
+    max-width: 100%;
+    width: 100%;
+  }
   .group {
-    max-width: 46rem;
+    max-width: 100%;
     margin: 0 0 var(--sp-4);
     padding: var(--sp-3);
     border: 1px solid var(--border);
