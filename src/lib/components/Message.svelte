@@ -362,6 +362,8 @@
   }
   .reasoning {
     margin: var(--sp-2) 0 0;
+    padding-left: var(--sp-2);
+    border-left: 2px solid var(--border-strong);
     color: var(--muted);
     font-size: var(--fs-sm);
     white-space: pre-wrap;

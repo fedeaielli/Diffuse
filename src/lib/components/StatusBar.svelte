@@ -32,7 +32,6 @@
     use:tip={'Index status'}
     onclick={() => openSettings('indexing')}
   >
-    <span class="dot" class:busy={indexState.status === 'indexing'} class:err={indexState.status === 'error'}></span>
     <span class="label">{indexState.status === 'indexing'
       ? `Indexing ${indexState.done}/${indexState.total}${indexState.startedAt ? ` · ${clock(elapsed)}` : ''}`
       : indexState.status === 'error'
@@ -135,11 +134,5 @@
   }
   .dot.off {
     background: var(--disabled);
-  }
-  .dot.busy {
-    background: var(--accent);
-  }
-  .dot.err {
-    background: var(--err);
   }
 </style>

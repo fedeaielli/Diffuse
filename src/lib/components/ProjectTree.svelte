@@ -99,12 +99,6 @@
         {/if}
         <Icon name={row.node.dir ? 'folder' : 'file-text'} size={16} />
         <span class="name">{row.node.name}</span>
-        {#if !row.node.dir}
-          <span
-            class="dot {row.node.file?.status}"
-            aria-label={STATUS[row.node.file?.status ?? 'skipped']}
-          ></span>
-        {/if}
       </button>
     </li>
   {/each}
@@ -184,19 +178,5 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-  .dot {
-    flex: 0 0 6px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--ok);
-  }
-  .dot.no_text,
-  .dot.skipped {
-    background: var(--disabled);
-  }
-  .dot.error {
-    background: var(--err);
   }
 </style>

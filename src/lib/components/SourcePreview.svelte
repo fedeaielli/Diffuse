@@ -71,26 +71,21 @@
   }
   .drawer {
     position: fixed;
-    top: 0;
-    right: 0;
-    bottom: 0;
+    inset: 0;
     z-index: 51;
     display: flex;
     flex-direction: column;
     gap: var(--sp-2);
     box-sizing: border-box;
     width: min(34rem, 92vw);
+    max-height: min(80vh, 46rem);
+    margin: auto;
     padding: var(--sp-4);
-    border-left: 1px solid var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--r-overlay);
     background: var(--surface-1);
     box-shadow: var(--shadow-2);
-    animation: slide-in var(--t-base) var(--ease-out);
-  }
-  @keyframes slide-in {
-    from {
-      transform: translateX(1.5rem);
-      opacity: 0;
-    }
+    animation: gp-center-in var(--t-base) var(--ease-out);
   }
   @media (prefers-reduced-motion: reduce) {
     .drawer {

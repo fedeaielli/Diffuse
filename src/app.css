@@ -360,6 +360,13 @@ textarea {
   }
 }
 
+@keyframes gp-center-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
 @keyframes gp-pop-in {
   from {
     opacity: 0;

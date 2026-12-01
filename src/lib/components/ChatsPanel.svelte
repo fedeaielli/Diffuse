@@ -206,10 +206,6 @@
                 >
                   <Icon name="folder" size={16} />
                   <span class="name">{project.name}</span>
-                  <span class="dot"
-                    class:busy={projects.activeId === project.id && indexState.status === 'indexing'}
-                    class:err={projects.activeId === project.id && indexState.status === 'error'}
-                  ></span>
                   <span class="count">{chatsHere.length}</span>
                 </button>
               {/if}
@@ -641,19 +637,6 @@
     flex: 0 0 auto;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-  }
-  .dot {
-    flex: 0 0 6px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--ok);
-  }
-  .dot.busy {
-    background: var(--warn);
-  }
-  .dot.err {
-    background: var(--err);
   }
   /* The title owns the full row; the actions ride over its tail on hover, so
      a long chat name is not cut to make room for controls nobody is using. */
