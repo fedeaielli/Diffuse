@@ -175,10 +175,12 @@
       e.preventDefault()
       if (e.repeat) return
       if (e.key === '3') {
+        ui.projectPageId = null
         ui.filesOpen = false
         ui.sidebarOpen = true
         ui.revealProjects = true
       } else {
+        ui.projectPageId = e.key === '2' ? (getActiveProject()?.id ?? null) : null
         ui.filesOpen = e.key === '2'
         ui.modelsOpen = false
         ui.sidebarOpen = true

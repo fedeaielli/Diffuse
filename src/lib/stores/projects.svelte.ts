@@ -5,6 +5,7 @@ import { indexState } from './index.svelte'
 import { pushToast } from './toasts.svelte'
 import { confirmDialog } from './confirm.svelte'
 import { chats, loadChats } from './chats.svelte'
+import { ui } from './ui.svelte'
 
 export interface Project {
   id: number
@@ -102,8 +103,9 @@ export async function removeProject(id: number) {
   try {
     await invoke('project_remove', { projectId: id })
     delete projects.files[id]
+    if (ui.projectPageId === id) ui.projectPageId = null
     await loadProjects()
-    // The DB cascades the chats; the in-memory list must follow.
+    // Its chats became global; the in-memory list must follow.
     await loadChats()
     if (chats.activeId !== null && !chats.items.some((chat) => chat.id === chats.activeId)) {
       chats.activeId = null

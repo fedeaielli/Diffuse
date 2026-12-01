@@ -25,12 +25,25 @@
           },
         ]
       : []),
-    { label: 'Show chats', hint: 'Ctrl+1', run: () => { ui.filesOpen = false; ui.modelsOpen = false } },
-    { label: 'Show files', hint: 'Ctrl+2', run: () => { ui.filesOpen = true; ui.modelsOpen = false } },
+    {
+      label: 'Show chats',
+      hint: 'Ctrl+1',
+      run: () => { ui.projectPageId = null; ui.filesOpen = false; ui.modelsOpen = false },
+    },
+    {
+      label: 'Show files',
+      hint: 'Ctrl+2',
+      run: () => {
+        ui.projectPageId = project?.id ?? null
+        ui.filesOpen = true
+        ui.modelsOpen = false
+      },
+    },
     {
       label: 'Show projects',
       hint: 'Ctrl+3',
       run: () => {
+        ui.projectPageId = null
         ui.filesOpen = false
         ui.sidebarOpen = true
         ui.revealProjects = true
