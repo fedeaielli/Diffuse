@@ -246,6 +246,24 @@ export async function deleteMessage(id: number) {
   }
 }
 
+export async function editLastQuestion(id: number, text: string) {
+  const chat = getActiveChat()
+  const original = chats.messages.find((message) => message.id === id)
+  if (!chat || !original || !text.trim()) return
+  let attachments: string[] = []
+  if (original.attachmentsJson) {
+    try {
+      attachments = JSON.parse(original.attachmentsJson) as string[]
+    } catch { /* a broken blob sends no attachments */ }
+  }
+  try {
+    await invoke('chat_truncate', { chatId: chat.id, messageId: id })
+    await run(chat.id, 'chat_send', text.trim(), attachments)
+  } catch (error) {
+    pushToast(`Could not edit the question: ${String(error)}`, 'error', 'app')
+  }
+}
+
 /// Patches one chat override without losing the others in the same blob.
 function patchSettings(chat: Chat, key: string, value: unknown) {
   let parsed: Record<string, unknown> = {}

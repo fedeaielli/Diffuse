@@ -3,7 +3,7 @@
   import DOMPurify from 'dompurify'
   import hljs from 'highlight.js/lib/common'
   import 'highlight.js/styles/github-dark.css'
-  import { chats, citationsOf, deleteMessage, isStreaming, regenerate, type ChatMessage } from '../stores/chats.svelte'
+  import { chats, citationsOf, deleteMessage, editLastQuestion, isStreaming, regenerate, type ChatMessage } from '../stores/chats.svelte'
   import { confirmDialog } from '../stores/confirm.svelte'
   import { pushToast } from '../stores/toasts.svelte'
   import { openPreview, ui } from '../stores/ui.svelte'
@@ -21,6 +21,21 @@
   const duration = $derived(
     message.durationMs === null ? '' : formatDuration(message.durationMs),
   )
+  const canEdit = $derived(
+    isUser &&
+      !streaming &&
+      !isStreaming(message.chatId) &&
+      [...chats.messages].reverse().find((item) => item.role === 'user')?.id === message.id,
+  )
+  let editing = $state(false)
+  let draft = $state('')
+
+  async function saveEdit() {
+    if (!draft.trim()) return
+    const text = draft
+    editing = false
+    await editLastQuestion(message.id, text)
+  }
   const attachments = $derived.by(() => {
     if (!message.attachmentsJson) return []
     try {
@@ -111,7 +126,22 @@
 <article class="message" class:user={isUser}>
   <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
   {#if isUser}
-    <div class="content plain">{message.content}</div>
+    {#if editing}
+      <textarea
+        class="edit"
+        bind:value={draft}
+        aria-label="Edit question"
+        onkeydown={(event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault()
+            void saveEdit()
+          }
+          if (event.key === 'Escape') editing = false
+        }}
+      ></textarea>
+    {:else}
+      <div class="content plain">{message.content}</div>
+    {/if}
     {#if attachments.length}
       <div class="attachments">
         {#each attachments as name (name)}
@@ -165,6 +195,12 @@
       <button type="button" class="icon-btn" aria-label="Copy message" title="Copy" onclick={() => void copy()}>
         <Icon name="copy" size={16} />
       </button>
+      {#if canEdit}
+        <button type="button" class="icon-btn" aria-label="Edit question" title="Edit question"
+          onclick={() => { draft = message.content; editing = true }}>
+          <Icon name="pencil" size={16} />
+        </button>
+      {/if}
       {#if canRegenerate}
         <button type="button" class="icon-btn" aria-label="Regenerate answer" title="Regenerate" onclick={() => void regenerate()}>
           <Icon name="rotate-ccw" size={16} />
@@ -209,6 +245,19 @@
   }
   .content.plain {
     white-space: pre-wrap;
+  }
+  .edit {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 64px;
+    padding: var(--sp-2) var(--sp-3);
+    border: 1px solid var(--accent-fg);
+    border-radius: var(--r-md);
+    background: var(--surface-1);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-md);
+    resize: vertical;
   }
   .attachments {
     display: flex;

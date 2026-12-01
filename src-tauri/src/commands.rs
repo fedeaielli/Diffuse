@@ -383,6 +383,18 @@ pub fn chat_move(
 }
 
 #[tauri::command]
+pub fn chat_truncate(
+    state: State<'_, Arc<AppState>>,
+    chat_id: i64,
+    message_id: i64,
+) -> Result<()> {
+    lock(&state.db)?
+        .truncate_messages_from(chat_id, message_id)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub fn chat_messages(state: State<'_, Arc<AppState>>, chat_id: i64) -> Result<Vec<StoredMessage>> {
     lock(&state.db)?
         .messages(chat_id)

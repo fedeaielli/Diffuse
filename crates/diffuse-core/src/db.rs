@@ -710,6 +710,14 @@ impl Db {
         Ok(())
     }
 
+    /// Editing a question drops it and everything the model answered after it.
+    pub fn truncate_messages_from(&mut self, chat_id: i64, message_id: i64) -> Result<usize> {
+        Ok(self.conn.execute(
+            "DELETE FROM messages WHERE chat_id = ?1 AND id >= ?2",
+            params![chat_id, message_id],
+        )?)
+    }
+
     /// Regenerate drops the last answer only; the user question stays.
     pub fn delete_last_assistant(&mut self, chat_id: i64) -> Result<usize> {
         Ok(self.conn.execute(
@@ -1106,6 +1114,46 @@ mod tests {
         let moved = db.chat(chat.id).unwrap().unwrap();
         assert_eq!(moved.project_id, None);
         assert_eq!(db.messages(chat.id).unwrap()[0].content, "kept");
+    }
+
+    #[test]
+    fn truncating_a_question_drops_only_what_came_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let chat = db.create_chat(None, "edit").unwrap();
+        let keep = db
+            .add_message(
+                chat.id,
+                NewMessage {
+                    role: "user".into(),
+                    content: "first".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let edited = db
+            .add_message(
+                chat.id,
+                NewMessage {
+                    role: "user".into(),
+                    content: "second".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "assistant".into(),
+                content: "answer".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(db.truncate_messages_from(chat.id, edited.id).unwrap(), 2);
+        let left = db.messages(chat.id).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, keep.id);
     }
 
     #[test]
