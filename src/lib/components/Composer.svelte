@@ -4,6 +4,7 @@
   import { invoke } from '@tauri-apps/api/core'
   import { open } from '@tauri-apps/plugin-dialog'
   import Icon from './Icon.svelte'
+  import RightPanel from './RightPanel.svelte'
   import {
     chats,
     isStopping,
@@ -19,6 +20,7 @@
   let box: HTMLTextAreaElement | null = $state(null)
   let picker: HTMLDivElement | null = $state(null)
   let pickerOpen = $state(false)
+  let panelOpen = $state(false)
   let models = $state<string[]>([])
   let modelQuery = $state('')
   let attachments = $state<{ path: string; name: string }[]>([])
@@ -77,8 +79,16 @@
     void saveSettingsNow()
   }
 
+  function openModelSettings(model: string) {
+    settings.value.provider.model = model
+    void saveSettingsNow()
+    pickerOpen = false
+    panelOpen = true
+  }
+
   function onWindowDown(event: PointerEvent) {
     if (pickerOpen && !picker?.contains(event.target as Node)) pickerOpen = false
+    if (panelOpen && !picker?.contains(event.target as Node)) panelOpen = false
   }
 
   // shortcut: the backend re-reads the file at send time; the chip only keeps
@@ -162,13 +172,31 @@
             <p class="section-label">Available models</p>
             <div class="model-list">
               {#each filteredModels as model (model)}
-                <button type="button" class="item" class:current={model === currentModel}
-                  onclick={() => chooseModel(model)}>{model}</button>
+                <div class="item" class:current={model === currentModel}>
+                  <button type="button" class="choose" onclick={() => chooseModel(model)}>{model}</button>
+                  <button type="button" class="gear" aria-label="Settings for {model}"
+                    title="Model settings" onclick={() => openModelSettings(model)}>
+                    <Icon name="settings" size={14} />
+                  </button>
+                </div>
               {/each}
               {#if filteredModels.length === 0}
                 <p class="hint">{models.length ? 'No model matches.' : 'The provider returned no models.'}</p>
               {/if}
             </div>
+          </div>
+        {/if}
+        {#if panelOpen}
+          <div class="settings-pop" role="dialog" aria-label="Model settings" tabindex="-1"
+            onkeydown={(event) => { if (event.key === 'Escape') panelOpen = false }}>
+            <div class="pop-head">
+              <span>Model settings</span>
+              <button type="button" class="icon-btn" aria-label="Close model settings"
+                onclick={() => { panelOpen = false }}>
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            <RightPanel />
           </div>
         {/if}
       </div>
@@ -354,6 +382,30 @@
     animation: gp-menu-in var(--t-fast) var(--ease-out);
     transform-origin: bottom right;
   }
+  .settings-pop {
+    position: fixed;
+    right: var(--sp-4);
+    bottom: calc(var(--h-statusbar) + var(--sp-6));
+    z-index: 3;
+    max-height: 26rem;
+    overflow-y: auto;
+    width: min(24rem, 90vw);
+    padding: var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    box-shadow: var(--shadow-1);
+    animation: gp-menu-in var(--t-fast) var(--ease-out);
+    transform-origin: bottom right;
+  }
+  .pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: var(--sp-1);
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
   .menu-current {
     display: flex;
     flex-direction: column;
@@ -423,18 +475,9 @@
     display: flex;
     align-items: center;
     min-height: 32px;
-    overflow: hidden;
     padding: var(--sp-05) var(--sp-2);
-    border: 0;
     border-radius: var(--r-sm);
-    background: transparent;
     color: var(--text);
-    font-family: var(--font-mono, monospace);
-    font-size: var(--fs-sm);
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    cursor: pointer;
   }
   .item:hover {
     background: var(--surface-3);
@@ -442,6 +485,40 @@
   .item.current {
     background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--accent-fg);
+  }
+  .choose {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-family: var(--font-mono, monospace);
+    font-size: var(--fs-sm);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .gear {
+    display: grid;
+    flex: 0 0 20px;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    opacity: 0;
+    cursor: pointer;
+  }
+  .item:hover .gear,
+  .item:focus-within .gear {
+    opacity: 1;
+  }
+  .gear:hover {
+    color: var(--text);
   }
   .send {
     display: grid;

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { tick } from 'svelte'
-  import RightPanel from './RightPanel.svelte'
   import Icon from './Icon.svelte'
   import {
     chats,
@@ -227,15 +226,6 @@
   {/if}
 </details>
 
-<details class="models group" bind:open={ui.modelsOpen}>
-  <summary>
-    <Icon name="cpu" size={16} />
-    <span>Models</span>
-    <Icon name="chevron-down" size={16} class={!ui.modelsOpen ? 'closed' : ''} />
-  </summary>
-  <RightPanel />
-</details>
-
 <section class="globals group">
   <p class="date">Recent chats</p>
   <div class="head">
@@ -458,7 +448,6 @@
     border-radius: var(--r-md);
     background: var(--surface-2);
   }
-  .models summary,
   .projects summary {
     display: flex;
     align-items: center;
@@ -471,21 +460,15 @@
     list-style: none;
     cursor: pointer;
   }
-  .models summary::-webkit-details-marker,
   .projects summary::-webkit-details-marker {
     display: none;
   }
-  .models summary:hover,
   .projects summary:hover {
     background: var(--surface-3);
     color: var(--text);
   }
-  .models summary > span:first-of-type,
   .projects summary > span:first-of-type {
     flex: 1;
-  }
-  .models :global(.closed) {
-    transform: rotate(-90deg);
   }
   .projects :global(.open) {
     transform: rotate(90deg);
