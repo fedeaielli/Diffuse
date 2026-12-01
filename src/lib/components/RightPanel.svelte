@@ -44,7 +44,7 @@
     value: String(count),
     label: String(count),
   }))
-  const SOURCES = $derived([{ value: '', label: `Profile (${budget.topK})` }, ...TOP_K])
+  const SOURCES = $derived([{ value: '', label: `Follow profile (${budget.topK})` }, ...TOP_K])
 
   function save() {
     saveSettingsSoon()
@@ -90,8 +90,8 @@
         <span style:width="{usedPercent}%"></span>
       </div>
       <p class="note">
-        {usedTokens.toLocaleString()} / {budget.contextWindow.toLocaleString()} tokens · profile
-        {profile.profile}
+        {usedTokens.toLocaleString()} / {budget.contextWindow.toLocaleString()} tokens ·
+        {profile.profile} budget
       </p>
       <div class="field">
         <span id="chat-sources-label">Sources for this chat</span>
@@ -102,13 +102,14 @@
           onchange={(next) => void setChatTopK(next === '' ? null : Number(next))}
         />
       </div>
+      <p class="note">Changes only how many sources this chat reads.</p>
       <button
         type="button"
         class="btn"
         disabled={override === null}
         onclick={() => void setChatTopK(null)}
       >
-        Reset to profile
+        Use profile default
       </button>
     </section>
 
@@ -134,7 +135,7 @@
           />
         </label>
         <div class="field">
-          <span id="retrieval-profile-label">Retrieval profile</span>
+          <span id="retrieval-profile-label">Query budget</span>
           <Select
             ariaLabelledby="retrieval-profile-label"
             value={profile.profile}
@@ -145,6 +146,7 @@
             }}
           />
         </div>
+        <p class="note">Sets the context window, source count and chat history for all chats.</p>
         {#if profile.profile === 'custom'}
           <label class="field">
             <span>Context window</span>
