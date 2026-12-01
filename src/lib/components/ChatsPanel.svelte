@@ -26,7 +26,7 @@
   let limit = $state(100)
   let menu = $state<{ id: number; title: string; projectId: number | null; x: number; y: number } | null>(null)
   let projectMenu = $state<{ id: number; name: string; x: number; y: number } | null>(null)
-  let projectsRow = $state<HTMLButtonElement>()
+  let projectsRow = $state<HTMLElement>()
   let showAll = $state(false)
   let editingProject = $state<number | null>(null)
   let projectDraft = $state('')
@@ -62,11 +62,6 @@
       chats: visible.filter((chat) => bucket(chat.updatedAt) === label),
     })).filter((group) => group.chats.length > 0),
   )
-
-  function toggleProjects() {
-    settings.value.ui.projectsOpen = !settings.value.ui.projectsOpen
-    saveSettingsSoon()
-  }
 
   function expanded(id: number) {
     return settings.value.ui.expandedProjects.includes(id)
@@ -134,25 +129,26 @@
   }
 </script>
 
-<section class="projects group">
-  <div class="group-head">
-    <button type="button" class="group-toggle" aria-expanded={settings.value.ui.projectsOpen}
-      onclick={toggleProjects}>
-      <Icon name="chevron-right" size={16} class={settings.value.ui.projectsOpen ? 'open' : ''} />
-      <span class="date group">Projects</span>
-      <span class="count">{projects.items.length}</span>
-    </button>
+<details class="projects group" bind:open={settings.value.ui.projectsOpen}
+  ontoggle={() => saveSettingsSoon()}>
+  <summary bind:this={projectsRow}>
+    <Icon name="chevron-right" size={16} class={settings.value.ui.projectsOpen ? 'open' : ''} />
+    <span class="date group">Projects</span>
+    <span class="count">{projects.items.length}</span>
     <button
-      bind:this={projectsRow}
       type="button"
       class="act"
       aria-label="Add project"
       title="Add project"
-      onclick={() => void addProject()}
+      onclick={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        void addProject()
+      }}
     >
       <Icon name="plus" size={16} />
     </button>
-  </div>
+  </summary>
 
   {#if settings.value.ui.projectsOpen}
     {#if projects.items.length === 0}
@@ -229,7 +225,7 @@
       </ul>
     {/if}
   {/if}
-</section>
+</details>
 
 <details class="models group" bind:open={ui.modelsOpen}>
   <summary>
@@ -462,55 +458,36 @@
     border-radius: var(--r-md);
     background: var(--surface-2);
   }
-  .models summary {
+  .models summary,
+  .projects summary {
     display: flex;
     align-items: center;
-    gap: var(--sp-2);
+    gap: var(--sp-1);
     min-height: 32px;
-    padding: 0 var(--sp-2);
+    padding: 0 var(--sp-1);
     border-radius: var(--r-sm);
     color: var(--muted);
     font-size: var(--fs-sm);
     list-style: none;
     cursor: pointer;
   }
-  .models summary::-webkit-details-marker {
+  .models summary::-webkit-details-marker,
+  .projects summary::-webkit-details-marker {
     display: none;
   }
-  .models summary:hover {
+  .models summary:hover,
+  .projects summary:hover {
     background: var(--surface-3);
     color: var(--text);
   }
-  .models summary > span:first-of-type {
+  .models summary > span:first-of-type,
+  .projects summary > span:first-of-type {
     flex: 1;
   }
   .models :global(.closed) {
     transform: rotate(-90deg);
   }
-  .group-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-1);
-    padding: 0 var(--sp-1);
-  }
-  .group-head .date {
-    margin: 0;
-    padding: 0;
-  }
-  .group-toggle {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: var(--sp-1);
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    cursor: pointer;
-  }
-  .group-toggle :global(.open) {
+  .projects :global(.open) {
     transform: rotate(90deg);
   }
   .project-row {
