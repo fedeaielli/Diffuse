@@ -1,13 +1,17 @@
 <script lang="ts">
+  import Composer from './Composer.svelte'
   import FilesPanel from './FilesPanel.svelte'
   import Icon from './Icon.svelte'
+  import { chats, projectChats, selectChat } from '../stores/chats.svelte'
   import { indexState } from '../stores/index.svelte'
   import { projectById, startIndex, stopIndex } from '../stores/projects.svelte'
   import { ui } from '../stores/ui.svelte'
+  import { relativeTime } from '../utils/format'
 
   let { projectId }: { projectId: number } = $props()
 
   const project = $derived(projectById(projectId))
+  const recent = $derived(projectChats(projectId).slice(0, 5))
   const busy = $derived(indexState.status === 'indexing')
 </script>
 
@@ -29,6 +33,32 @@
   </header>
 
   <div class="scroll">
+    <Composer projectId={projectId} />
+
+    <section class="group">
+      <h2>Recent chats</h2>
+      {#if recent.length}
+        <ul class="chats">
+          {#each recent as chat (chat.id)}
+            <li>
+              <button type="button" class="chat-row" class:active={chats.activeId === chat.id}
+                onclick={() => void selectChat(chat.id)}>
+                <span class="name">{chat.title}</span>
+                <span class="when">{relativeTime(chat.updatedAt)}</span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="note">No chats for this project yet.</p>
+      {/if}
+    </section>
+
+    <section class="group">
+      <h2>Files</h2>
+      <FilesPanel {projectId} />
+    </section>
+
     <section class="group">
       <h2>Index</h2>
       <dl>
@@ -50,11 +80,6 @@
           <button type="button" class="btn" onclick={() => void stopIndex()}>Stop</button>
         {/if}
       </div>
-    </section>
-
-    <section class="group">
-      <h2>Files</h2>
-      <FilesPanel {projectId} />
     </section>
   </div>
 </section>
@@ -86,8 +111,9 @@
     margin: 0;
     overflow: hidden;
     color: var(--text);
-    font-size: var(--fs-md);
+    font-size: var(--fs-xl);
     font-weight: 500;
+    line-height: 1.15;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -113,6 +139,47 @@
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--surface-1);
+  }
+  .chats {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .chat-row {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    width: 100%;
+    min-height: 32px;
+    padding: var(--sp-05) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .chat-row:hover {
+    background: var(--surface-3);
+  }
+  .chat-row.active {
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent-fg);
+  }
+  .chat-row .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-row .when {
+    color: var(--muted);
+    font-family: var(--font-mono, monospace);
+    font-size: var(--fs-xs);
+    font-variant-numeric: tabular-nums;
   }
   h2 {
     margin: 0 0 var(--sp-2);
