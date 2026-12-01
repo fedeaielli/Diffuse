@@ -1,19 +1,21 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
-  import { addProject, getActiveProject, startIndex } from '../stores/projects.svelte'
-  import { newGlobalChat } from '../stores/chats.svelte'
-  import { openSettings, ui } from '../stores/ui.svelte'
+  import { addProject, getActiveProject, loadFiles, projects, startIndex } from '../stores/projects.svelte'
+  import { globalChats, newGlobalChat, projectChats, selectChat } from '../stores/chats.svelte'
+  import { openFilePreview, openSettings, ui } from '../stores/ui.svelte'
   import { focusTrap } from '../utils/focus'
 
   interface Command {
+    id: string
     label: string
     hint: string
+    group: string
     run: () => void | Promise<unknown>
   }
 
   const project = $derived(getActiveProject())
 
-  const commands = $derived<Command[]>([
+  const baseCommands = $derived([
     { label: 'New global chat', hint: 'Ctrl+N', run: () => newGlobalChat() },
     { label: 'Add project…', hint: 'folder', run: () => addProject() },
     ...(project
@@ -57,15 +59,51 @@
     { label: 'Settings: About', hint: '', run: () => openSettings('about') },
   ])
 
+  const all = $derived<Command[]>([
+    ...baseCommands.map((command) => ({
+      ...command,
+      id: `cmd:${command.label}`,
+      group: 'Commands',
+    })),
+    ...projects.items.map((item) => ({
+      id: `project:${item.id}`,
+      label: item.name,
+      hint: '',
+      group: 'Projects',
+      run: () => { ui.projectPageId = item.id; ui.sidebarOpen = true },
+    })),
+    ...projects.items.flatMap((item) =>
+      (projects.files[item.id] ?? []).slice(0, 8).map((file) => ({
+        id: `file:${item.id}:${file.relPath}`,
+        label: `${item.name}/${file.relPath}`,
+        hint: '',
+        group: 'Files',
+        run: () => openFilePreview(item.id, file.relPath),
+      })),
+    ),
+    ...[...globalChats(), ...projects.items.flatMap((item) => projectChats(item.id))]
+      .slice(0, 8)
+      .map((chat) => ({
+        id: `chat:${chat.id}`,
+        label: chat.title,
+        hint: '',
+        group: 'Chats',
+        run: () => { void selectChat(chat.id) },
+      })),
+  ])
+
   let query = $state('')
   let selected = $state(0)
   let input: HTMLInputElement | null = $state(null)
 
   const filtered = $derived(
-    commands.filter((command) => command.label.toLowerCase().includes(query.trim().toLowerCase())),
+    all.filter((command) => command.label.toLowerCase().includes(query.trim().toLowerCase())),
   )
 
   onMount(() => {
+    for (const item of projects.items) {
+      if (!projects.files[item.id]) void loadFiles(item.id)
+    }
     void tick().then(() => input?.focus())
   })
 
@@ -111,12 +149,15 @@
     bind:this={input}
     bind:value={query}
     oninput={() => (selected = 0)}
-    placeholder="Type a command…"
+    placeholder="Search commands, projects, files and chats…"
     aria-label="Command"
     spellcheck="false"
   />
-  <ul role="listbox" aria-label="Commands">
-    {#each filtered as command, index (command.label)}
+  <ul role="listbox" aria-label="Search results">
+    {#each filtered as command, index (command.id)}
+      {#if index === 0 || filtered[index - 1].group !== command.group}
+        <li class="group-label">{command.group}</li>
+      {/if}
       <li role="option" aria-selected={index === selected}>
         <button
           type="button"
@@ -133,7 +174,7 @@
         </button>
       </li>
     {:else}
-      <li class="empty">No matching command</li>
+      <li class="empty">No results</li>
     {/each}
   </ul>
 </div>
@@ -205,6 +246,11 @@
   }
   .item.selected kbd {
     color: color-mix(in srgb, var(--on-accent) 75%, transparent);
+  }
+  .group-label {
+    padding: var(--sp-2) var(--sp-3) var(--sp-05);
+    color: var(--muted);
+    font-size: var(--fs-2xs);
   }
   .empty {
     padding: var(--sp-2);
