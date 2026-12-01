@@ -81,11 +81,7 @@
 
   --t-fast: 150ms;
   --t-base: 180ms;
-  --t-spring: 420ms;
   --ease-out: cubic-bezier(0.215, 0.61, 0.355, 1);
-  /* Critically damped spring (damping 1.0, response 0.35 s), sampled as a CSS
-     easing curve. WebKit without linear() keeps the plain ease-out. */
-  --ease-spring: var(--ease-out);
 
   /* Two levels, each with a 1px inset highlight so edges catch light. */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.32),
@@ -98,38 +94,6 @@
   --close-hover: #c42b1c;
 }
 
-/* A spring only where the engine can interpolate the sampled curve. */
-@supports (animation-timing-function: linear(0, 1)) {
-  :root {
-    --ease-spring: linear(
-      0,
-      0.04,
-      0.131,
-      0.243,
-      0.358,
-      0.466,
-      0.562,
-      0.645,
-      0.715,
-      0.774,
-      0.821,
-      0.859,
-      0.89,
-      0.914,
-      0.934,
-      0.949,
-      0.96,
-      0.97,
-      0.977,
-      0.982,
-      0.986,
-      0.99,
-      0.992,
-      0.994,
-      1
-    );
-  }
-}
 
 :root[data-theme='vs'] {
   color-scheme: light;
@@ -364,53 +328,9 @@ textarea {
 }
 
 /* One focus ring everywhere; the editor draws its own. */
-:where(button, [role='button'], a, input, select, textarea, summary, [tabindex]):focus-visible:not(.monaco-editor *) {
+:where(button, [role='button'], a, input, select, textarea, summary, [tabindex]):focus-visible {
   outline: var(--focus-ring);
   outline-offset: -2px;
-}
-
-/* A solid accent action: the flat accent sits at rest, the shaded half of a
-   200% gradient slides in on hover. A pseudo-element, not background-image on
-   the button, because a component's own `background` shorthand would erase it. */
-.sweep {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-}
-.sweep::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image: linear-gradient(
-    90deg,
-    var(--accent) 0%,
-    var(--accent) 50%,
-    color-mix(in srgb, var(--accent) 62%, black) 68%,
-    color-mix(in srgb, var(--accent) 80%, black) 100%
-  );
-  background-size: 200% 100%;
-  background-position: 0 0;
-  transition: background-position var(--t-base) var(--ease-out);
-}
-.sweep:hover:not(:disabled)::before {
-  background-position: 100% 0;
-}
-
-/* Work that waits on the network: a small ring next to the label. */
-.loading {
-  flex: 0 0 auto;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--border);
-  border-top-color: var(--accent);
-  border-radius: 50%;
-  animation: loading-spin 0.8s linear infinite;
-}
-@keyframes loading-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 @keyframes gp-fade-in {
@@ -437,32 +357,6 @@ textarea {
     opacity: 0;
     transform: translateY(-4px);
   }
-}
-
-/* Monaco's own drag handles (hidden diff regions) would otherwise borrow the
-   focus border, which is the accent here and reads as a stray purple bar. */
-.monaco-editor .diff-hidden-lines:not(.dragging) .top:hover,
-.monaco-editor .diff-hidden-lines:not(.dragging) .bottom:hover {
-  background-color: var(--border-strong) !important;
-}
-
-.monaco-editor .diff-hidden-lines .top.dragging,
-.monaco-editor .diff-hidden-lines .bottom.dragging {
-  background-color: var(--accent) !important;
-}
-
-/* The divider between the two sides of a diff hovers in the VS blue (#007fd4).
-   Keep the same neutral as our own handles, accent only while dragging. */
-.monaco-sash {
-  --vscode-sash-hoverBorder: var(--border-strong);
-  /* Monaco leaves the sash unpainted at rest, so the seam shows whatever sits
-     behind it (black on some compositors). Its ::before stays transparent
-     until hover, which keeps painting on top of this. */
-  background: var(--surface-0) !important;
-}
-
-.monaco-sash.active:before {
-  background: var(--accent) !important;
 }
 
 /* Shared hover hint, moved around by use:tip. Fixed to the viewport so a
@@ -506,17 +400,6 @@ textarea {
 ::-webkit-scrollbar-corner {
   background: transparent;
 }
-/* Monaco injects its own `.monaco-scrollable-element > .scrollbar` rule into
-   <head> at runtime, so a plain declaration here loses on source order. */
-.monaco-scrollable-element .scrollbar {
-  background: transparent !important;
-}
-/* Monaco draws the slider as a square bar; 3px on the 6px track rounds it to
-   the same pill as the native thumb above. */
-.monaco-scrollable-element .scrollbar .slider {
-  border-radius: 3px !important;
-}
-
 :root[data-theme='vs'] ::-webkit-scrollbar-thumb {
   background: rgba(107, 97, 82, 0.75);
 }
@@ -529,47 +412,6 @@ textarea {
 }
 :root[data-theme='hc-black'] ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 255, 255, 0.75);
-}
-
-/* Monaco leaves the find widget shadow unset; a deeper selector beats its own
-   .monaco-editor .find-widget rule regardless of stylesheet order. */
-.editor .monaco-editor .find-widget.visible {
-  box-shadow: var(--shadow-2);
-}
-
-/* Monaco's quick access (Ctrl+G, F1) ships as a bare floating panel; give it
-   the same surface, border, radius and accent as the GitPad command palette. */
-.monaco-editor .quick-input-widget {
-  --vscode-quickInput-background: var(--surface-3);
-  --vscode-quickInput-foreground: var(--text);
-  --vscode-quickInputList-focusBackground: var(--accent);
-  --vscode-quickInputList-focusForeground: var(--on-accent);
-  --vscode-quickInputList-focusHighlightForeground: var(--on-accent);
-  --vscode-list-hoverBackground: var(--surface-2);
-  --vscode-input-background: var(--surface-2);
-  --vscode-input-foreground: var(--text);
-  --vscode-input-border: var(--border);
-  --vscode-focusBorder: var(--accent);
-  overflow: hidden;
-  border: 1px solid var(--border) !important; /* Monaco sets this inline */
-  border-radius: var(--r-md);
-  background: var(--surface-3) !important;
-  box-shadow: var(--shadow-2);
-}
-.monaco-editor .quick-input-widget .monaco-list-row {
-  border-radius: var(--r-sm);
-}
-/* Monaco writes this radius inline, so the stylesheet needs to insist. */
-.monaco-editor .quick-input-widget .monaco-inputbox {
-  border-radius: var(--r-sm) !important;
-}
-
-/* The `/` menu is Monaco's suggest widget. Same card treatment as the quick
-   access above, or it reads as a foreign panel inside the editor. */
-.monaco-editor .suggest-widget {
-  overflow: hidden;
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-2);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -592,15 +434,5 @@ textarea {
   .palette,
   .menu {
     animation: gp-fade-in var(--t-fast) var(--ease-out) !important;
-  }
-  /* Progress must stay visible: slower beats frozen, which reads as broken.
-     The circle carries its own dash keyframe, so it needs naming too. */
-  .loading,
-  .spinner,
-  .spinner circle,
-  .spinning svg,
-  .bone {
-    animation-duration: 2s !important;
-    animation-iteration-count: infinite !important;
   }
 }
