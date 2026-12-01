@@ -138,19 +138,8 @@
   }
   .dot.busy {
     background: var(--accent);
-    animation: gp-pulse 1.2s var(--ease-out) infinite;
   }
   .dot.err {
     background: var(--err);
-  }
-  @keyframes gp-pulse {
-    50% {
-      opacity: 0.35;
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .dot.busy {
-      animation: none;
-    }
   }
 </style>
