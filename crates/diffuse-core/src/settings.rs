@@ -231,7 +231,7 @@ impl Default for Ui {
     fn default() -> Self {
         Self {
             sidebar_open: true,
-            sidebar_width: 260,
+            sidebar_width: 220,
             projects_open: true,
             expanded_projects: Vec::new(),
         }

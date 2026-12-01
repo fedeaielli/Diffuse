@@ -2,7 +2,6 @@
   import { onMount } from 'svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import TitleBar from './lib/components/TitleBar.svelte'
-  import ActivityBar from './lib/components/ActivityBar.svelte'
   import Sidebar from './lib/components/Sidebar.svelte'
   import ChatView from './lib/components/ChatView.svelte'
   import StatusBar from './lib/components/StatusBar.svelte'
@@ -41,9 +40,7 @@
   let springFrame = 0
 
   const shownLeft = $derived(drag ? drag.preview : ui.sidebarWidth)
-  const leftWidth = $derived(
-    ui.sidebarOpen ? `calc(var(--w-activitybar) + ${shownLeft}px)` : 'var(--w-activitybar)',
-  )
+  const leftWidth = $derived(`${shownLeft}px`)
 
   function startResize(e: PointerEvent) {
     if (e.button !== 0 || !ui.sidebarOpen) return
@@ -188,11 +185,6 @@
     }
   }
 
-  function railWidth() {
-    const value = getComputedStyle(document.documentElement).getPropertyValue('--w-activitybar')
-    return parseFloat(value) || 48
-  }
-
   function onWindowResize() {
     const width = window.innerWidth
     ui.narrow = width < NARROW
@@ -202,10 +194,9 @@
       ui.sidebarOpen = false
       return
     }
-    const rail = railWidth()
     // Shrink the sidebar instead of squeezing the chat under its readable width.
-    if (ui.sidebarOpen && width - rail - ui.sidebarWidth - 16 < MIN_CHAT) {
-      ui.sidebarWidth = Math.max(MIN_LEFT, width - rail - MIN_CHAT - 16)
+    if (ui.sidebarOpen && width - ui.sidebarWidth - 16 < MIN_CHAT) {
+      ui.sidebarWidth = Math.max(MIN_LEFT, width - MIN_CHAT - 16)
     }
   }
 
@@ -271,13 +262,10 @@
   <TitleBar />
   <div class="app">
     <main class="body" class:narrow={ui.narrow}>
-      <div class="left" class:drawer={ui.narrow} class:closed={!ui.sidebarOpen} style="flex: 0 0 {leftWidth}">
-        <ActivityBar />
-        {#if ui.sidebarOpen}
-          <Sidebar />
-        {/if}
-      </div>
       {#if ui.sidebarOpen}
+        <div class="left" class:drawer={ui.narrow} style="flex: 0 0 {leftWidth}">
+          <Sidebar />
+        </div>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div

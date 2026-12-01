@@ -2,6 +2,8 @@
   import { onMount } from 'svelte'
   import { getCurrentWindow } from '@tauri-apps/api/window'
   import { tip } from '../utils/tooltip'
+  import { ui, toggleSidebar } from '../stores/ui.svelte'
+  import Icon from './Icon.svelte'
 
   const appWindow = getCurrentWindow()
   let maximized = $state(false)
@@ -19,6 +21,16 @@
 </script>
 
 <header class="titlebar" data-tauri-drag-region>
+  <button
+    type="button"
+    class="toggle"
+    aria-label={ui.sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+    title={ui.sidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Show sidebar (Ctrl+B)'}
+    use:tip={ui.sidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Show sidebar (Ctrl+B)'}
+    onclick={toggleSidebar}
+  >
+    <Icon name="panel-left" size={16} />
+  </button>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <span class="title" data-tauri-drag-region ondblclick={() => void appWindow.toggleMaximize()}>
     <svg class="logo" viewBox="0 0 16 16" aria-hidden="true">
@@ -66,6 +78,22 @@
     padding-left: var(--sp-25);
     background: var(--surface-base);
     user-select: none;
+  }
+  .toggle {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .toggle:hover {
+    background: var(--surface-2);
+    color: var(--text);
   }
   .title {
     display: flex;

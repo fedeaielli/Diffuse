@@ -51,7 +51,6 @@
   --h-titlebar: 38px;
   --h-tabbar: 32px;
   --h-statusbar: 26px;
-  --w-activitybar: 48px;
 
   /* Half steps: tight chrome (rows, chips, icon buttons) needs 2, 4 and 10. */
   --sp-0: 2px;

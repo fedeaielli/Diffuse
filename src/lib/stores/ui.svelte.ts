@@ -12,7 +12,7 @@ export const ui = $state({
   modelsOpen: false,
   filesOpen: false,
   sidebarOpen: true,
-  sidebarWidth: 260,
+  sidebarWidth: 220,
   // Set from the window width; below 720 the panels are drawers over the chat.
   narrow: false,
   settingsOpen: false,
