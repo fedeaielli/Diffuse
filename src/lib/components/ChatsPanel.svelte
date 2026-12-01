@@ -69,12 +69,22 @@
   }
 
   function toggleProject(id: number) {
-    const open = settings.value.ui.expandedProjects
-    settings.value.ui.expandedProjects = open.includes(id)
-      ? open.filter((item) => item !== id)
-      : [...open, id]
+    const open = settings.value.ui.expandedProjects.includes(id)
+    settings.value.ui.expandedProjects = open ? [] : [id]
+    // shortcut: only one tree is open, so it follows the active project; the
+    // chat's scope is untouched. Upgrade with a per-project scope switch.
+    if (!open) projects.activeId = id
     saveSettingsSoon()
   }
+
+  // Ctrl+2 and the command palette reuse filesOpen as "open the file branch".
+  $effect(() => {
+    if (!ui.filesOpen || projects.activeId === null) return
+    ui.filesOpen = false
+    settings.value.ui.projectsOpen = true
+    settings.value.ui.expandedProjects = [projects.activeId]
+    saveSettingsSoon()
+  })
 
   // Ctrl+3 and the command palette reveal the folder even if it was closed.
   $effect(() => {
@@ -165,6 +175,9 @@
               </span>
             </div>
             {#if expanded(project.id)}
+              {#if projects.activeId === project.id}
+                <FilesPanel projectId={project.id} />
+              {/if}
               <ul class="chat-list">
                 {#each chatsHere as chat (chat.id)}
                   {@render chatRow(chat)}
@@ -183,15 +196,6 @@
     {/if}
   {/if}
 </section>
-
-<details class="files group" bind:open={ui.filesOpen}>
-  <summary>
-    <Icon name="folder" size={16} />
-    <span>Files</span>
-    <Icon name="chevron-down" size={16} class={!ui.filesOpen ? 'closed' : ''} />
-  </summary>
-  <FilesPanel />
-</details>
 
 <details class="models group" bind:open={ui.modelsOpen}>
   <summary>
@@ -369,7 +373,6 @@
     border-radius: var(--r-md);
     background: var(--surface-2);
   }
-  .files summary,
   .models summary {
     display: flex;
     align-items: center;
@@ -382,20 +385,16 @@
     list-style: none;
     cursor: pointer;
   }
-  .files summary::-webkit-details-marker,
   .models summary::-webkit-details-marker {
     display: none;
   }
-  .files summary:hover,
   .models summary:hover {
     background: var(--surface-3);
     color: var(--text);
   }
-  .files summary > span:first-of-type,
   .models summary > span:first-of-type {
     flex: 1;
   }
-  .files :global(.closed),
   .models :global(.closed) {
     transform: rotate(-90deg);
   }

@@ -111,7 +111,7 @@
 <style>
   .tree {
     margin: 0;
-    padding: var(--sp-1) var(--sp-05);
+    padding: var(--sp-1) 0 var(--sp-1) var(--sp-3);
     list-style: none;
   }
   .row {
