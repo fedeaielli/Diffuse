@@ -109,6 +109,12 @@
         <ThinkingOrb {phase} size={20} dark={ui.theme !== 'vs'} />
         <span class="phase">{phaseText}</span>
       </button>
+    {:else if message.reasoning}
+      <button type="button" class="reasoning-toggle" aria-expanded={reasoningOpen}
+        aria-label="Toggle reasoning" onclick={() => { reasoningOpen = !reasoningOpen }}>
+        <Icon name="scroll-text" size={14} />
+        <span>Reasoning</span>
+      </button>
     {/if}
     {#if reasoningOpen && message.reasoning}
       <p class="reasoning">{message.reasoning}</p>
@@ -251,6 +257,21 @@
     .phase {
       animation: none;
     }
+  }
+  .reasoning-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: var(--fs-xs);
+    cursor: pointer;
+  }
+  .reasoning-toggle:hover {
+    color: var(--text);
   }
   .reasoning {
     margin: var(--sp-2) 0 0;

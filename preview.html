@@ -100,7 +100,7 @@
         config: config(),
         projects: [{ id: 1, name: 'docs', path: '/home/fede/docs', status: 'idle' }],
         chats: [chat(1, 'Explaining vector search'), chat(2, 'SQL migration notes'), chat(3, 'Weekend plans')],
-        messages: [msg(1, 'user', 'What is vector search?'), msg(2, 'assistant', 'It finds nearby meanings, not just matching words.')],
+        messages: [msg(1, 'user', 'What is vector search?'), msg(2, 'assistant', 'It finds nearby meanings, not just matching words.', { reasoning: params.get('reasoning') === '1' ? 'Checked the indexed notes for the definition and the example.' : null })],
         files: [{ relPath: 'notes/intro.md', kind: 'markdown', status: 'indexed', error: null, size: 2048 }],
       }
 
