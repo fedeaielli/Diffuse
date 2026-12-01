@@ -523,8 +523,15 @@
     border-radius: var(--r-sm);
   }
   .project-row:hover,
-  .project-row:focus-within {
+  .project-row:focus-within,
+  :global(.project-row.force-hover) {
     background: var(--surface-3);
+  }
+  /* The active tint is the state; hover must not stack a second surface on it. */
+  .project-row:has(.folder.child.active):hover,
+  .project-row:has(.folder.child.active):focus-within,
+  :global(.project-row:has(.folder.child.active).force-hover) {
+    background: transparent;
   }
   .folder {
     display: flex;
@@ -658,8 +665,14 @@
     border-radius: var(--r-sm);
   }
   .item:hover,
-  .item:focus-within {
+  .item:focus-within,
+  :global(.item.force-hover) {
     background: var(--surface-3);
+  }
+  .item:has(.row.active):hover,
+  .item:has(.row.active):focus-within,
+  :global(.item:has(.row.active).force-hover) {
+    background: transparent;
   }
   .row {
     display: flex;
