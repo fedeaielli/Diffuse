@@ -146,6 +146,7 @@
     border: 1px solid var(--accent);
     border-radius: var(--r-md);
     background: var(--surface-1);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 6%, transparent);
   }
   .prompt :global(.field) {
     padding: 0;
