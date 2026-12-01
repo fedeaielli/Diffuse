@@ -80,8 +80,10 @@
   }
 
   function openModelSettings(model: string) {
-    settings.value.provider.model = model
-    void saveSettingsNow()
+    if (model.trim()) {
+      settings.value.provider.model = model
+      void saveSettingsNow()
+    }
     pickerOpen = false
     panelOpen = true
   }
@@ -167,6 +169,10 @@
               <button type="button" class="icon-btn" aria-label="Refresh models" title="Refresh models"
                 onclick={() => void loadModels()}>
                 <Icon name="refresh-cw" size={16} />
+              </button>
+              <button type="button" class="icon-btn" aria-label="Settings for current model"
+                title="Model settings" onclick={() => openModelSettings(currentModel)}>
+                <Icon name="settings" size={16} />
               </button>
             </div>
             <p class="section-label">Available models</p>
