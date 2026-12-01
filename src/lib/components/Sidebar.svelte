@@ -5,6 +5,7 @@
   import { ui, openSettings } from '../stores/ui.svelte'
   import { newGlobalChat } from '../stores/chats.svelte'
   import { settings } from '../stores/settings.svelte'
+  import { tip } from '../utils/tooltip'
 </script>
 
 <aside class="panel">
@@ -12,11 +13,13 @@
     <span class="brand">Diffuse</span>
   </div>
   <nav class="actions" aria-label="Sidebar actions">
-    <button type="button" class="link primary" onclick={() => void newGlobalChat()}>
+    <button type="button" class="link primary" use:tip={{ label: 'New chat', shortcut: 'Ctrl+N' }}
+      onclick={() => void newGlobalChat()}>
       <Icon name="square-pen" size={16} />
       <span>New chat</span>
     </button>
-    <button type="button" class="link" onclick={() => { ui.commandOpen = true }}>
+    <button type="button" class="link" use:tip={{ label: 'Search', shortcut: 'Ctrl+P' }}
+      onclick={() => { ui.commandOpen = true }}>
       <Icon name="search" size={16} />
       <span>Search</span>
     </button>
@@ -29,7 +32,8 @@
       <Icon name="user-round" size={16} />
       <span>{settings.value.profile.name}</span>
     </button>
-    <button type="button" class="link" onclick={() => openSettings('appearance')}>
+    <button type="button" class="link" use:tip={{ label: 'Settings', shortcut: 'Ctrl+,' }}
+      onclick={() => openSettings('appearance')}>
       <Icon name="settings" size={16} />
       <span>Settings</span>
     </button>

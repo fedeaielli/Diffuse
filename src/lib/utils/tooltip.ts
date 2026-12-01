@@ -48,14 +48,26 @@ function ensure(): HTMLDivElement {
   return el
 }
 
-/// Usage: `use:tip={'Explorer'}`. An empty or undefined label shows nothing.
-export function tip(node: HTMLElement, text: string | undefined) {
+export type Tip = string | { label: string; shortcut?: string }
+
+/// Usage: `use:tip={'Explorer'}` or `use:tip={{ label: 'Search', shortcut: 'Ctrl+P' }}`.
+export function tip(node: HTMLElement, text: Tip | undefined) {
   let label = text
 
   function show() {
     if (!label) return
     const el = ensure()
-    el.textContent = label
+    el.replaceChildren()
+    if (typeof label === 'string') {
+      el.textContent = label
+    } else {
+      el.textContent = label.label
+      if (label.shortcut) {
+        const kbd = document.createElement('kbd')
+        kbd.textContent = label.shortcut
+        el.append(' ', kbd)
+      }
+    }
     anchor = node
     place(node)
   }
@@ -73,7 +85,7 @@ export function tip(node: HTMLElement, text: string | undefined) {
   node.addEventListener('pointerdown', hide)
 
   return {
-    update(next: string | undefined) {
+    update(next: Tip | undefined) {
       label = next
       if (!label) hide()
       else if (anchor === node && tipEl && !tipEl.hidden) show()

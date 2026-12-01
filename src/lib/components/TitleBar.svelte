@@ -26,7 +26,7 @@
     class="toggle"
     aria-label={ui.sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
     title={ui.sidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Show sidebar (Ctrl+B)'}
-    use:tip={ui.sidebarOpen ? 'Hide sidebar (Ctrl+B)' : 'Show sidebar (Ctrl+B)'}
+    use:tip={{ label: ui.sidebarOpen ? 'Hide sidebar' : 'Show sidebar', shortcut: 'Ctrl+B' }}
     onclick={toggleSidebar}
   >
     <Icon name="panel-left" size={16} />

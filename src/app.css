@@ -386,6 +386,15 @@ textarea {
   white-space: nowrap;
   pointer-events: none;
 }
+.gitpad-tip kbd {
+  padding: var(--sp-05) var(--sp-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--fs-2xs);
+}
 
 /* Thin scrollbars in the VS Code shape: 6px, an always-visible thumb that
    brightens on hover. Dark is the default; the other themes override the
