@@ -13,7 +13,7 @@
     file?: FileEntry
   }
 
-  let collapsed = $state<string[]>([])
+  let expanded = $state<string[]>([])
 
   interface Row {
     depth: number
@@ -51,7 +51,7 @@
     const walk = (nodes: Node[], depth: number) => {
       for (const node of nodes) {
         out.push({ depth, node })
-        if (node.dir && !collapsed.includes(node.path)) walk(node.children, depth + 1)
+        if (node.dir && expanded.includes(node.path)) walk(node.children, depth + 1)
       }
     }
     walk(build(files), 0)
@@ -59,9 +59,9 @@
   })
 
   function toggle(path: string) {
-    collapsed = collapsed.includes(path)
-      ? collapsed.filter((item) => item !== path)
-      : [...collapsed, path]
+    expanded = expanded.includes(path)
+      ? expanded.filter((item) => item !== path)
+      : [...expanded, path]
   }
 
   const STATUS: Record<FileEntry['status'], string> = {
@@ -77,12 +77,14 @@
     <li
       role="treeitem"
       aria-selected={false}
-      aria-expanded={row.node.dir ? !collapsed.includes(row.node.path) : undefined}
+      aria-expanded={row.node.dir ? expanded.includes(row.node.path) : undefined}
     >
       <button
         type="button"
         class="row"
         class:dir={row.node.dir}
+        class:root={row.depth === 0}
+        style:--depth={row.depth}
         style:padding-left="{row.depth * 12 + 4}px"
         title={row.node.dir
           ? row.node.path
@@ -91,7 +93,7 @@
           row.node.dir ? toggle(row.node.path) : openFilePreview(projectId, row.node.path)}
       >
         {#if row.node.dir}
-          <span class="chevron" class:closed={collapsed.includes(row.node.path)} aria-hidden="true">
+          <span class="chevron" class:closed={!expanded.includes(row.node.path)} aria-hidden="true">
             <Icon name="chevron-right" size={16} />
           </span>
         {/if}
@@ -115,6 +117,7 @@
     list-style: none;
   }
   .row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--sp-1);
@@ -128,6 +131,23 @@
     font-size: var(--fs-sm);
     text-align: left;
     cursor: pointer;
+  }
+  .row::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--depth) * 12px + 4px);
+    border-left: 1px solid var(--divider);
+  }
+  .row.root::before {
+    display: none;
+  }
+  .row.dir {
+    font-weight: 500;
+  }
+  .row:not(.dir) {
+    color: var(--muted);
   }
   .row:hover {
     background: var(--surface-2);
