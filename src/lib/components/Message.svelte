@@ -100,14 +100,6 @@
 
 <article class="message" class:user={isUser}>
   <div class="who">{isUser ? 'You' : 'Diffuse'}</div>
-  {#if !isUser && (message.reasoning || streaming)}
-    <details class="reasoning" bind:open={reasoningOpen}>
-      <summary aria-label="Reasoning" title="Reasoning">
-        <Icon name={reasoningOpen ? 'chevron-down' : 'chevron-right'} size={16} />
-      </summary>
-      <p>{message.reasoning || 'Waiting for reasoning…'}</p>
-    </details>
-  {/if}
   {#if isUser}
     <div class="content plain">{message.content}</div>
   {:else}
@@ -117,6 +109,9 @@
         <ThinkingOrb {phase} size={20} dark={ui.theme !== 'vs'} />
         <span class="phase">{phaseText}</span>
       </button>
+    {/if}
+    {#if reasoningOpen && message.reasoning}
+      <p class="reasoning">{message.reasoning}</p>
     {/if}
     {#if message.content}
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized above -->
@@ -259,21 +254,9 @@
     }
   }
   .reasoning {
+    margin: var(--sp-2) 0 0;
     color: var(--muted);
     font-size: var(--fs-sm);
-  }
-  .reasoning summary {
-    display: flex;
-    align-items: center;
-    gap: var(--sp-1);
-    list-style: none;
-    cursor: pointer;
-  }
-  .reasoning summary::-webkit-details-marker {
-    display: none;
-  }
-  .reasoning p {
-    margin: var(--sp-1) 0 0;
     white-space: pre-wrap;
   }
   .citations {

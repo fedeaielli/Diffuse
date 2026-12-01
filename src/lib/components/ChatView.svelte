@@ -66,7 +66,6 @@
   <header class="head">
     <h1 title={activeChat?.title ?? 'New chat'}>{activeChat?.title ?? 'New chat'}</h1>
     <span class="chip">{activeChat?.projectId ? (activeProject?.name ?? 'Project') : 'Global'}</span>
-    <span class="spacer"></span>
   </header>
 
   <div class="body" bind:this={scroller} onscroll={onScroll}>
@@ -120,6 +119,7 @@
   .head {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: var(--sp-2);
     box-sizing: border-box;
     min-height: var(--h-tabbar);
@@ -154,9 +154,6 @@
     .chip {
       display: none;
     }
-  }
-  .spacer {
-    flex: 1;
   }
   .body {
     flex: 1;
