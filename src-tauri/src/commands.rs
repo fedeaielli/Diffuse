@@ -363,18 +363,6 @@ pub fn chat_set_top_k(
 }
 
 #[tauri::command]
-pub fn chat_set_model(
-    state: State<'_, Arc<AppState>>,
-    chat_id: i64,
-    model: Option<String>,
-) -> Result<()> {
-    let mut settings = chat_settings(&state, chat_id)?;
-    let model = model.map(|model| model.trim().to_string()).filter(|model| !model.is_empty());
-    put(&mut settings, "model", model.map(|model| json!(model)));
-    save_chat_settings(&state, chat_id, settings)
-}
-
-#[tauri::command]
 pub fn chat_messages(state: State<'_, Arc<AppState>>, chat_id: i64) -> Result<Vec<StoredMessage>> {
     lock(&state.db)?
         .messages(chat_id)
@@ -427,12 +415,6 @@ fn run_turn(
                 .chat(chat_id)
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| "chat not found".to_string())?;
-            if let Some(model) = chat.settings_json.as_deref()
-                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                .and_then(|value| value.get("model").and_then(Value::as_str).map(str::to_string))
-            {
-                config.model = model;
-            }
             if config.model.trim().is_empty() {
                 return Err("Set a model in Settings → Models first".into());
             }

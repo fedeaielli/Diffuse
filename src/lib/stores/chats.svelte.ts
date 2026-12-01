@@ -229,7 +229,7 @@ export async function deleteMessage(id: number) {
   }
 }
 
-/// topK and model live in the same chat blob; patch one without losing the other.
+/// Patches one chat override without losing the others in the same blob.
 function patchSettings(chat: Chat, key: string, value: unknown) {
   let parsed: Record<string, unknown> = {}
   try {
@@ -263,22 +263,6 @@ function chatSettings(chat: Chat | null): Record<string, unknown> {
     return JSON.parse(chat.settingsJson) as Record<string, unknown>
   } catch {
     return {}
-  }
-}
-
-export function chatModel(chat: Chat | null): string | null {
-  const model = chatSettings(chat).model
-  return typeof model === 'string' && model.trim() ? model : null
-}
-
-export async function setChatModel(model: string | null) {
-  const chat = getActiveChat()
-  if (!chat) return
-  try {
-    await invoke('chat_set_model', { chatId: chat.id, model })
-    patchSettings(chat, 'model', model)
-  } catch (error) {
-    pushToast(`Could not change the model: ${String(error)}`, 'error', 'app')
   }
 }
 

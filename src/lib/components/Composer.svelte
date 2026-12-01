@@ -6,15 +6,12 @@
   import Icon from './Icon.svelte'
   import {
     chats,
-    chatModel,
-    getActiveChat,
     isStopping,
     sendQuestion,
-    setChatModel,
     stopStreaming,
   } from '../stores/chats.svelte'
   import { pushToast } from '../stores/toasts.svelte'
-  import { saveSettingsSoon, settings } from '../stores/settings.svelte'
+  import { saveSettingsNow, settings } from '../stores/settings.svelte'
 
   let { suggestions = [] }: { suggestions?: string[] } = $props()
 
@@ -29,8 +26,7 @@
   const streamingId = $derived(chats.streamingIds[0] ?? null)
   const stopping = $derived(streamingId !== null && isStopping(streamingId))
   const streaming = $derived(streamingId !== null)
-  const chat = $derived(getActiveChat())
-  const currentModel = $derived(chatModel(chat) ?? (settings.value.provider.model || 'No model'))
+  const currentModel = $derived(settings.value.provider.model || 'No model')
   const filteredModels = $derived(
     models.filter((model) => model.toLowerCase().includes(modelQuery.trim().toLowerCase())),
   )
@@ -74,14 +70,11 @@
     await loadModels()
   }
 
+  // Save at once: a question sent before the debounce must use this model.
   function chooseModel(model: string) {
     pickerOpen = false
-    if (!chat) {
-      settings.value.provider.model = model
-      saveSettingsSoon()
-    } else {
-      void setChatModel(model)
-    }
+    settings.value.provider.model = model
+    void saveSettingsNow()
   }
 
   function onWindowDown(event: PointerEvent) {

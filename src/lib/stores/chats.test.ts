@@ -1,6 +1,6 @@
 // Derived from GitPad (GPL-3.0), commit 327f105.
 import { describe, expect, it } from 'vitest'
-import { chatModel, chatTopK, type Chat } from './chats.svelte'
+import { chatTopK, type Chat } from './chats.svelte'
 
 const chat = (settingsJson: string | null): Chat => ({
   id: 1,
@@ -12,14 +12,11 @@ const chat = (settingsJson: string | null): Chat => ({
 })
 
 describe('chat overrides', () => {
-  it('reads model and topK from the same blob', () => {
-    const both = chat('{"topK":4,"model":"local-model"}')
-    expect(chatTopK(both)).toBe(4)
-    expect(chatModel(both)).toBe('local-model')
+  it('reads topK even when the blob still carries an old model key', () => {
+    expect(chatTopK(chat('{"topK":4,"model":"local-model"}'))).toBe(4)
   })
 
   it('ignores a broken blob', () => {
     expect(chatTopK(chat('{'))).toBeNull()
-    expect(chatModel(chat('{'))).toBeNull()
   })
 })
