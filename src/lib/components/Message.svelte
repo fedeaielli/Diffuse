@@ -182,6 +182,7 @@
 
 <style>
   .message {
+    animation: gp-message-in var(--t-base) var(--ease-out) both;
     display: flex;
     flex-direction: column;
     gap: var(--sp-1);

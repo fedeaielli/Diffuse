@@ -288,11 +288,15 @@
       {/if}
 
       <div class="chat-panel">
-        {#if ui.projectPageId !== null}
-          <ProjectPage projectId={ui.projectPageId} />
-        {:else}
-          <ChatView />
-        {/if}
+        {#key ui.projectPageId}
+          <div class="panel-swap">
+            {#if ui.projectPageId !== null}
+              <ProjectPage projectId={ui.projectPageId} />
+            {:else}
+              <ChatView />
+            {/if}
+          </div>
+        {/key}
       </div>
 
       {#if ui.narrow && ui.sidebarOpen}
@@ -361,6 +365,13 @@
     border: 1px solid var(--border);
     border-radius: var(--r-lg);
     overflow: hidden;
+  }
+  .panel-swap {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    animation: gp-panel-in var(--t-fast) var(--ease-out);
   }
   .body > .left + .gutter {
     flex-basis: var(--sp-2);

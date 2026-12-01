@@ -140,6 +140,18 @@
     max-width: 52rem;
     margin: 0 auto;
   }
+  .column > * {
+    animation: gp-message-in var(--t-base) var(--ease-out) both;
+  }
+  .column > :nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .column > :nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .column > :nth-child(4) {
+    animation-delay: 120ms;
+  }
   .prompt {
     margin: 0 0 var(--sp-4);
     padding: var(--sp-2);

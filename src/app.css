@@ -348,7 +348,15 @@ textarea {
 
 @keyframes gp-panel-in {
   from {
+    opacity: 0;
     transform: translateY(6px) scale(0.985);
+  }
+}
+
+@keyframes gp-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 
