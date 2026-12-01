@@ -72,6 +72,7 @@ pub fn run() {
             commands::project_rename,
             commands::project_remove,
             commands::files_list,
+            commands::file_attach_project,
             commands::index_start,
             commands::index_cancel,
             commands::file_preview,

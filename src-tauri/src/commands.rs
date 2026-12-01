@@ -875,6 +875,16 @@ pub fn file_attach(state: State<'_, Arc<AppState>>, path: String) -> Result<File
 }
 
 #[tauri::command]
+pub fn file_attach_project(
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+    rel_path: String,
+) -> Result<FilePreview> {
+    let (path, kind) = resolved(&state, project_id, &rel_path)?;
+    read_text(&path, kind)
+}
+
+#[tauri::command]
 pub fn file_open(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,

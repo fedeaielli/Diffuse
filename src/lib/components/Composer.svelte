@@ -13,6 +13,7 @@
   } from '../stores/chats.svelte'
   import { pushToast } from '../stores/toasts.svelte'
   import { saveSettingsNow, settings } from '../stores/settings.svelte'
+  import { getActiveProject, projects, type FileEntry } from '../stores/projects.svelte'
 
   let { suggestions = [], projectId }: { suggestions?: string[]; projectId?: number | null } = $props()
 
@@ -24,6 +25,19 @@
   let models = $state<string[]>([])
   let modelQuery = $state('')
   let attachments = $state<{ path: string; name: string }[]>([])
+  let mentionOpen = $state(false)
+  let mentionQuery = $state('')
+  let mentionStart = $state(0)
+  let mentionIndex = $state(0)
+
+  const mentionProjectId = $derived(projectId ?? getActiveProject()?.id ?? null)
+  const mentionFiles = $derived(
+    mentionProjectId === null
+      ? []
+      : (projects.files[mentionProjectId] ?? [])
+          .filter((file) => file.relPath.toLowerCase().includes(mentionQuery.trim().toLowerCase()))
+          .slice(0, 8),
+  )
 
   const streamingId = $derived(chats.streamingIds[0] ?? null)
   const stopping = $derived(streamingId !== null && isStopping(streamingId))
@@ -42,9 +56,63 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
+    if (mentionOpen && mentionFiles.length) {
+      if (event.key === 'Escape') {
+        mentionOpen = false
+        return
+      }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        mentionIndex = (mentionIndex + step + mentionFiles.length) % mentionFiles.length
+        return
+      }
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault()
+        void attachMentioned(mentionFiles[mentionIndex])
+        return
+      }
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
       submit()
+    }
+  }
+
+  function updateMention() {
+    const caret = box?.selectionStart ?? text.length
+    const match = /@([^\s@]*)$/.exec(text.slice(0, caret))
+    if (!match || mentionProjectId === null) {
+      mentionOpen = false
+      return
+    }
+    mentionStart = caret - match[0].length
+    mentionQuery = match[1]
+    mentionIndex = 0
+    mentionOpen = true
+  }
+
+  async function attachMentioned(file: FileEntry) {
+    if (mentionProjectId === null) return
+    try {
+      const result = await invoke<{ path: string }>('file_attach_project', {
+        projectId: mentionProjectId,
+        relPath: file.relPath,
+      })
+      const name = file.relPath.split('/').at(-1) ?? file.relPath
+      attachments = [...attachments, { path: result.path, name }]
+      const caret = box?.selectionStart ?? text.length
+      const insert = `@${name} `
+      text = text.slice(0, mentionStart) + insert + text.slice(caret)
+      mentionOpen = false
+      void tick().then(() => {
+        const at = mentionStart + insert.length
+        box?.focus()
+        box?.setSelectionRange(at, at)
+        resize()
+      })
+    } catch (error) {
+      pushToast(String(error), 'error', 'app', { title: 'Cannot attach the file' })
     }
   }
 
@@ -137,9 +205,21 @@
       rows="2"
       aria-label="Message"
       placeholder="How can I help you today?"
-      oninput={resize}
+      oninput={() => { resize(); updateMention() }}
       onkeydown={onKeydown}
     ></textarea>
+    {#if mentionOpen && mentionFiles.length}
+      <div class="mentions" role="listbox" aria-label="Files in this project">
+        {#each mentionFiles as file, index (file.relPath)}
+          <button type="button" role="option" aria-selected={index === mentionIndex}
+            class:active={index === mentionIndex}
+            onclick={() => void attachMentioned(file)}>
+            <Icon name="file-text" size={16} />
+            <span>{file.relPath}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="actions">
       <button type="button" class="icon-btn" aria-label="Attach a file" title="Attach a file"
         onclick={() => void attachFile()}>
@@ -244,6 +324,42 @@
   }
   .field:focus-within {
     border-color: var(--accent-fg);
+  }
+  .mentions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-05);
+    max-height: 12rem;
+    overflow-y: auto;
+    padding: var(--sp-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+  }
+  .mentions button {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-1);
+    min-height: 28px;
+    padding: var(--sp-05) var(--sp-2);
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: var(--fs-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+  .mentions button:hover,
+  .mentions button.active {
+    background: var(--surface-3);
+  }
+  .mentions button span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .attachments {
     display: flex;
