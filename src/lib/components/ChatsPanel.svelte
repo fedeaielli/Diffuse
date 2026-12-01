@@ -25,6 +25,7 @@
   let query = $state('')
   let limit = $state(100)
   let menu = $state<{ id: number; title: string; projectId: number | null; x: number; y: number } | null>(null)
+  let projectMenu = $state<{ id: number; name: string; x: number; y: number } | null>(null)
   let projectsRow = $state<HTMLButtonElement>()
   let showAll = $state(false)
   let editingProject = $state<number | null>(null)
@@ -74,6 +75,11 @@
   function openProject(id: number) {
     projects.activeId = id
     ui.projectPageId = id
+  }
+
+  function openProjectMenu(id: number, name: string, x: number, y: number) {
+    menu = null
+    projectMenu = { id, name, x, y }
   }
 
   function startProjectRename(id: number, name: string) {
@@ -186,6 +192,16 @@
                   class:active={ui.projectPageId === project.id}
                   title={project.path}
                   onclick={() => openProject(project.id)}
+                  oncontextmenu={(event) => {
+                    event.preventDefault()
+                    openProjectMenu(project.id, project.name, event.clientX, event.clientY)
+                  }}
+                  onkeydown={(event) => {
+                    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                    event.preventDefault()
+                    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+                    openProjectMenu(project.id, project.name, rect.left, rect.bottom)
+                  }}
                 >
                   <Icon name="folder" size={16} />
                   <span class="name">{project.name}</span>
@@ -193,45 +209,6 @@
                   <span class="count">{chatsHere.length}</span>
                 </button>
               {/if}
-              <span class="acts">
-                <button
-                  type="button"
-                  class="act"
-                  aria-label="New chat in {project.name}"
-                  title="New chat in {project.name}"
-                  onclick={() => void createChat(project.id)}
-                >
-                  <Icon name="plus" size={16} />
-                </button>
-                <button
-                  type="button"
-                  class="act"
-                  aria-label="Reindex {project.name}"
-                  title="Reindex"
-                  disabled={busy}
-                  onclick={() => void startIndex(project.id)}
-                >
-                  <Icon name="refresh-cw" size={16} />
-                </button>
-                <button
-                  type="button"
-                  class="act"
-                  aria-label="Rename {project.name}"
-                  title="Rename"
-                  onclick={() => startProjectRename(project.id, project.name)}
-                >
-                  <Icon name="pencil" size={16} />
-                </button>
-                <button
-                  type="button"
-                  class="act danger"
-                  aria-label="Remove {project.name}"
-                  title="Remove"
-                  onclick={() => void removeProject(project.id)}
-                >
-                  <Icon name="x" size={16} />
-                </button>
-              </span>
             </div>
             {#if expanded(project.id)}
               <ul class="chat-list">
@@ -327,7 +304,10 @@
 {/snippet}
 
 <svelte:window onpointerdown={(event) => {
-  if (menu && !(event.target as HTMLElement).closest('.ctx-menu')) menu = null
+  if (!(event.target as HTMLElement).closest('.ctx-menu')) {
+    menu = null
+    projectMenu = null
+  }
 }} />
 
 {#if menu}
@@ -360,6 +340,26 @@
     </button>
     <button type="button" role="menuitem" class="danger" onclick={() => { void deleteChat(menu!.id); menu = null }}>
       <Icon name="trash-2" size={16} /> Delete
+    </button>
+  </div>
+{/if}
+
+{#if projectMenu}
+  <div class="ctx-menu" role="menu" aria-label="Project actions"
+    style:left="{Math.min(projectMenu.x, window.innerWidth - 180)}px"
+    style:top="{Math.min(projectMenu.y, window.innerHeight - 160)}px">
+    <p class="ctx-title" title={projectMenu.name}>{projectMenu.name}</p>
+    <button type="button" role="menuitem" onclick={() => { void createChat(projectMenu!.id); projectMenu = null }}>
+      <Icon name="square-pen" size={16} /> New chat
+    </button>
+    <button type="button" role="menuitem" disabled={busy} onclick={() => { void startIndex(projectMenu!.id); projectMenu = null }}>
+      <Icon name="refresh-cw" size={16} /> Reindex
+    </button>
+    <button type="button" role="menuitem" onclick={() => { startProjectRename(projectMenu!.id, projectMenu!.name); projectMenu = null }}>
+      <Icon name="pencil" size={16} /> Rename
+    </button>
+    <button type="button" role="menuitem" class="danger" onclick={() => { void removeProject(projectMenu!.id); projectMenu = null }}>
+      <Icon name="trash-2" size={16} /> Remove
     </button>
   </div>
 {/if}
@@ -413,8 +413,12 @@
     text-align: left;
     cursor: pointer;
   }
-  .ctx-menu button:hover {
+  .ctx-menu button:hover:not(:disabled) {
     background: var(--surface-2);
+  }
+  .ctx-menu button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .ctx-menu button.danger {
     color: var(--err);
@@ -683,23 +687,6 @@
     background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
     color: var(--accent-fg);
   }
-  .acts {
-    position: absolute;
-    inset: 0 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 1px;
-    padding-left: var(--sp-1);
-    border-radius: 0 var(--r-sm) var(--r-sm) 0;
-    background: inherit;
-    opacity: 0;
-    pointer-events: none;
-  }
-  .project-row:hover .acts,
-  .project-row:focus-within .acts {
-    opacity: 1;
-    pointer-events: auto;
-  }
   .act {
     display: grid;
     place-items: center;
@@ -719,9 +706,7 @@
   .act:disabled {
     opacity: 0.3;
   }
-  .act.danger:hover {
-    color: var(--err);
-  }
+
   .rename {
     flex: 1;
     min-width: 0;
