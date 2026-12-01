@@ -461,8 +461,16 @@ fn run_turn(
         // answer while the answer streams.
         let turn = {
             let db = lock(&state.db)?;
-            chat::prepare_turn(&db, embedder, chat_id, question, &retrieval, !insert_user)
-                .map_err(|e| e.to_string())?
+            chat::prepare_turn(
+                &db,
+                embedder,
+                chat_id,
+                question,
+                &retrieval,
+                !insert_user,
+                !attachments.is_empty(),
+            )
+            .map_err(|e| e.to_string())?
         };
         let mut emit = |event: AskEvent| {
             let _ = channel.send(event);
