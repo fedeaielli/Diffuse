@@ -532,17 +532,17 @@
     width: 28px;
     height: 28px;
     padding: 0;
-    border: 0;
+    border: 1px solid var(--accent);
     border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--text);
+    background: var(--accent);
+    color: var(--on-accent);
     cursor: pointer;
   }
   .send:hover:not(:disabled) {
-    background: var(--surface-2);
-    color: var(--accent-fg);
+    background: color-mix(in srgb, var(--accent) 88%, #fff);
   }
   .send.stop {
+    border-color: var(--border);
     background: var(--surface-2);
     color: var(--text);
   }
