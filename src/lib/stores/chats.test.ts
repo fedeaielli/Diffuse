@@ -1,6 +1,6 @@
 // Derived from GitPad (GPL-3.0), commit 327f105.
 import { describe, expect, it } from 'vitest'
-import { chatTopK, type Chat } from './chats.svelte'
+import { chatTopK, inScope, type Chat } from './chats.svelte'
 
 const chat = (settingsJson: string | null): Chat => ({
   id: 1,
@@ -9,6 +9,17 @@ const chat = (settingsJson: string | null): Chat => ({
   createdAt: 0,
   updatedAt: 0,
   settingsJson,
+})
+
+describe('scope', () => {
+  it('matches only the chat that belongs to the wanted project', () => {
+    const global = chat(null)
+    const project = { ...chat(null), projectId: 2 }
+    expect(inScope(global, null)).toBe(true)
+    expect(inScope(project, 2)).toBe(true)
+    expect(inScope(project, null)).toBe(false)
+    expect(inScope(null, null)).toBe(false)
+  })
 })
 
 describe('chat overrides', () => {

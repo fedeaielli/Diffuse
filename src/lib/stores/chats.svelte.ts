@@ -402,12 +402,21 @@ export async function askAboutFile(projectId: number, relPath: string) {
   )
 }
 
-export async function sendQuestion(question: string, attachments: string[] = []) {
+export function inScope(chat: Chat | null, projectId: number | null): boolean {
+  return chat !== null && chat.projectId === projectId
+}
+
+export async function sendQuestion(
+  question: string,
+  attachments: string[] = [],
+  projectId?: number | null,
+) {
   const text = question.trim()
   if (!text && attachments.length === 0) return
   let chat = getActiveChat()
   if (chat && isStreaming(chat.id)) return
-  if (!chat) chat = await createChat(null)
+  const wanted = projectId === undefined ? (chat?.projectId ?? null) : projectId
+  if (!inScope(chat, wanted)) chat = await createChat(wanted)
   if (!chat) return
   await run(chat.id, 'chat_send', text, attachments)
 }

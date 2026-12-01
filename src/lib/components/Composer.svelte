@@ -14,7 +14,7 @@
   import { pushToast } from '../stores/toasts.svelte'
   import { saveSettingsNow, settings } from '../stores/settings.svelte'
 
-  let { suggestions = [] }: { suggestions?: string[] } = $props()
+  let { suggestions = [], projectId }: { suggestions?: string[]; projectId?: number | null } = $props()
 
   let text = $state('')
   let box: HTMLTextAreaElement | null = $state(null)
@@ -35,7 +35,7 @@
 
   function submit() {
     if (streaming || (!text.trim() && !attachments.length)) return
-    void sendQuestion(text, attachments.map((file) => file.path))
+    void sendQuestion(text, attachments.map((file) => file.path), projectId)
     text = ''
     attachments = []
     void tick().then(resize)
