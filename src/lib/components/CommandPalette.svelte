@@ -36,8 +36,6 @@
         ui.revealProjects = true
       },
     },
-    { label: 'Show account', hint: '', run: () => openSettings('account') },
-    { label: 'Show settings', hint: 'Ctrl+,', run: () => openSettings('appearance') },
     { label: 'Settings: Appearance', hint: '', run: () => openSettings('appearance') },
     { label: 'Settings: Models', hint: '', run: () => openSettings('models') },
     { label: 'Settings: Indexing', hint: '', run: () => openSettings('indexing') },

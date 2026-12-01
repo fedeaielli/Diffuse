@@ -2,22 +2,14 @@
   // Derived from GitPad (GPL-3.0), commit 327f105.
   import ChatsPanel from './ChatsPanel.svelte'
   import Icon from './Icon.svelte'
-  import { ui, toggleSidebar } from '../stores/ui.svelte'
+  import { ui, openSettings } from '../stores/ui.svelte'
   import { newChatForScope } from '../stores/chats.svelte'
+  import { settings } from '../stores/settings.svelte'
 </script>
 
 <aside class="panel">
   <div class="head">
     <span class="brand">Diffuse</span>
-    <button
-      type="button"
-      class="icon-btn"
-      aria-label="Hide sidebar (Ctrl+B)"
-      title="Hide sidebar (Ctrl+B)"
-      onclick={toggleSidebar}
-    >
-      <Icon name="panel-left" size={16} />
-    </button>
   </div>
   <nav class="actions" aria-label="Sidebar actions">
     <button type="button" class="link primary" onclick={() => void newChatForScope()}>
@@ -31,6 +23,16 @@
   </nav>
   <div class="scroll">
     <ChatsPanel />
+  </div>
+  <div class="foot">
+    <button type="button" class="link" onclick={() => openSettings('account')}>
+      <Icon name="user-round" size={16} />
+      <span>{settings.value.profile.name}</span>
+    </button>
+    <button type="button" class="link" onclick={() => openSettings('appearance')}>
+      <Icon name="settings" size={16} />
+      <span>Settings</span>
+    </button>
   </div>
 </aside>
 
@@ -82,8 +84,8 @@
     text-align: left;
     cursor: pointer;
   }
-  .link:hover {
-    background: var(--surface-1);
+  .link:hover:not(.primary) {
+    background: var(--surface-3);
     color: var(--text);
   }
   .link.primary {
@@ -111,5 +113,12 @@
   .scroll :global(.date.sub) {
     font-size: var(--fs-xs);
     text-transform: none;
+  }
+  .foot {
+    display: flex;
+    flex-direction: column;
+    gap: var(--sp-05);
+    padding: var(--sp-2);
+    border-top: 1px solid var(--divider);
   }
 </style>

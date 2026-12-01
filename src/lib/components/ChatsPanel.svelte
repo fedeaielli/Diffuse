@@ -388,13 +388,8 @@
   }
   .files summary:hover,
   .models summary:hover {
-    background: var(--surface-1);
+    background: var(--surface-3);
     color: var(--text);
-  }
-  .files[open] summary,
-  .models[open] summary {
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
-    color: var(--accent-fg);
   }
   .files summary > span:first-of-type,
   .models summary > span:first-of-type {
@@ -441,7 +436,7 @@
   }
   .project-row:hover,
   .project-row:focus-within {
-    background: var(--surface-1);
+    background: var(--surface-3);
   }
   .folder {
     display: flex;
@@ -561,7 +556,7 @@
   }
   .item:hover,
   .item:focus-within {
-    background: var(--surface-1);
+    background: var(--surface-3);
   }
   .row {
     display: flex;
