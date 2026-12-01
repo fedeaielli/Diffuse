@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -16,6 +17,9 @@ pub struct AppConfig {
     pub indexing: Indexing,
     pub ui: Ui,
     pub profile: LocalProfile,
+    /// Per-model temperature/top_p; a model with no entry uses the provider's.
+    #[serde(default)]
+    pub model_settings: HashMap<String, ModelSettings>,
     #[serde(default)]
     pub onboarded: bool,
 }
@@ -30,6 +34,7 @@ impl Default for AppConfig {
             indexing: Indexing::default(),
             ui: Ui::default(),
             profile: LocalProfile::default(),
+            model_settings: HashMap::new(),
             onboarded: false,
         }
     }
@@ -91,6 +96,22 @@ pub struct Provider {
     /// Opt-in for plaintext `http://` to a private LAN address, for local
     /// inference servers running on another machine.
     pub allow_private_http: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModelSettings {
+    pub temperature: f32,
+    pub top_p: f32,
+}
+
+impl Default for ModelSettings {
+    fn default() -> Self {
+        Self {
+            temperature: 0.2,
+            top_p: 0.9,
+        }
+    }
 }
 
 impl Default for Provider {
@@ -372,6 +393,11 @@ mod tests {
         let loaded = AppConfig::load(&path).unwrap();
         assert!(loaded.ui.projects_open);
         assert!(loaded.ui.expanded_projects.is_empty());
+    }
+
+    #[test]
+    fn per_model_settings_default_to_empty() {
+        assert!(AppConfig::default().model_settings.is_empty());
     }
 
     #[test]

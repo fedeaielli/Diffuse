@@ -119,6 +119,14 @@ fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig
     })
 }
 
+fn model_tuning(config: &AppConfig, model: &str) -> (f32, f32) {
+    config
+        .model_settings
+        .get(model)
+        .map(|tune| (tune.temperature, tune.top_p))
+        .unwrap_or((config.provider.temperature, config.provider.top_p))
+}
+
 #[tauri::command]
 pub fn config_get(state: State<'_, Arc<AppState>>) -> Result<AppConfig> {
     Ok(lock(&state.config)?.clone())
@@ -419,7 +427,7 @@ fn run_turn(
         cancels.insert(chat_id, cancel.clone());
     }
     let result = (|| -> Result<()> {
-        let config = provider_settings(state, false)?;
+        let mut config = provider_settings(state, false)?;
         let retrieval = lock(&state.config)?.retrieval.clone();
         {
             let mut db = lock(&state.db)?;
@@ -430,6 +438,12 @@ fn run_turn(
             if config.model.trim().is_empty() {
                 return Err("Set a model in Settings → Models first".into());
             }
+            let (temperature, top_p) = {
+                let cfg = lock(&state.config)?;
+                model_tuning(&cfg, &config.model)
+            };
+            config.temperature = temperature;
+            config.top_p = top_p;
             if insert_user {
                 let title = chat.title.trim();
                 if title.is_empty() || title == "New chat" {
@@ -1030,6 +1044,23 @@ pub fn app_log(level: String, category: String, message: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn per_model_tuning_falls_back_to_the_provider() {
+        let mut config = AppConfig::default();
+        config.provider.temperature = 0.4;
+        config.provider.top_p = 0.7;
+        assert_eq!(model_tuning(&config, "unknown"), (0.4, 0.7));
+        config.model_settings.insert(
+            "m1".into(),
+            diffuse_core::settings::ModelSettings {
+                temperature: 0.9,
+                top_p: 0.6,
+            },
+        );
+        assert_eq!(model_tuning(&config, "m1"), (0.9, 0.6));
+        assert_eq!(model_tuning(&config, "m2"), (0.4, 0.7));
+    }
 
     #[test]
     fn private_http_requires_the_switch() {

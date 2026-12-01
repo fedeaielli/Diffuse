@@ -56,6 +56,9 @@
             document.querySelector('button[aria-label^="Choose model"]')?.click()
             await new Promise((resolve) => setTimeout(resolve, 100))
             document.querySelector('button[aria-label^="Settings for"]')?.click()
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            const provider = [...document.querySelectorAll('summary')].find((node) => node.textContent?.trim() === 'Provider')
+            provider?.click()
           } else if (params.get('hover')) {
             const selector = params.get('hover') === 'chat' ? '.item' : '.project-row'
             document.querySelector(selector)?.classList.add('force-hover')

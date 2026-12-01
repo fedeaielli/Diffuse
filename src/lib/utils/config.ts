@@ -33,6 +33,7 @@ export interface AppConfig {
     expandedProjects: number[]
   }
   profile: { name: string; initials: string }
+  modelSettings: Record<string, { temperature: number; topP: number }>
   onboarded: boolean
 }
 
@@ -71,6 +72,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     expandedProjects: [],
   },
   profile: { name: 'You', initials: 'DF' },
+  modelSettings: {},
   onboarded: false,
 }
 

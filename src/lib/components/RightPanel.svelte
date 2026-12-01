@@ -16,6 +16,12 @@
 
   const activeProject = $derived(getActiveProject())
   const provider = $derived(settings.value.provider)
+  const tune = $derived(
+    settings.value.modelSettings[provider.model] ?? {
+      temperature: provider.temperature,
+      topP: provider.topP,
+    },
+  )
   const profile = $derived(settings.value.retrieval)
   const budget = $derived(budgetOf(profile))
   const activeChat = $derived(getActiveChat())
@@ -48,6 +54,16 @@
 
   function save() {
     saveSettingsSoon()
+  }
+
+  function setTune(patch: Partial<{ temperature: number; topP: number }>) {
+    const model = provider.model.trim()
+    if (!model) return
+    settings.value.modelSettings[model] = {
+      temperature: patch.temperature ?? tune.temperature,
+      topP: patch.topP ?? tune.topP,
+    }
+    save()
   }
 
   function preview(source: Source) {
@@ -121,16 +137,28 @@
           <input bind:value={provider.model} oninput={save} spellcheck="false" placeholder="model id" />
         </label>
         <label class="field">
-          <span>Temperature</span>
+          <span>Temperature · {provider.model || 'no model'}</span>
           <input
             type="number"
             min="0"
             max="2"
             step="0.1"
-            value={provider.temperature}
+            value={tune.temperature}
             onchange={(event) => {
-              settings.value.provider.temperature = Math.min(2, Math.max(0, Number(event.currentTarget.value) || 0))
-              save()
+              setTune({ temperature: Math.min(2, Math.max(0, Number(event.currentTarget.value) || 0)) })
+            }}
+          />
+        </label>
+        <label class="field">
+          <span>Top P · {provider.model || 'no model'}</span>
+          <input
+            type="number"
+            min="0"
+            max="1"
+            step="0.05"
+            value={tune.topP}
+            onchange={(event) => {
+              setTune({ topP: Math.min(1, Math.max(0, Number(event.currentTarget.value) || 0)) })
             }}
           />
         </label>
