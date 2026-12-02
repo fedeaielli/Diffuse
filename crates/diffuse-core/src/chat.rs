@@ -827,8 +827,10 @@ mod tests {
         thread::spawn(move || {
             for response in responses {
                 let (mut stream, _) = listener.accept().unwrap();
+                // Drain the request fully before closing so it can't reset the reply (Windows).
+                stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
                 let mut buffer = [0u8; 8192];
-                let _ = stream.read(&mut buffer);
+                while stream.read(&mut buffer).is_ok_and(|n| n > 0) {}
                 stream.write_all(response.as_bytes()).unwrap();
             }
         });
@@ -1129,6 +1131,7 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
+        assert!(answer.error.is_none(), "provider error: {:?}", answer.error);
         assert_eq!(answer.content, "Two lines.");
         assert!(!answer.content.contains("No indexed source"));
     }

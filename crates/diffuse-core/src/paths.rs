@@ -25,19 +25,24 @@ fn system_dirs() -> Vec<PathBuf> {
         "/var", "/opt", "/run",
     ]
     .iter()
-    .map(PathBuf::from)
+    .map(|dir| canonical(PathBuf::from(dir)))
     .collect();
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let home = PathBuf::from(home);
+        let home = canonical(PathBuf::from(home));
         if let Some(parent) = home.parent() {
             dirs.push(parent.to_path_buf());
         }
         dirs.push(home);
     }
     if let Some(windows) = std::env::var_os("SystemRoot") {
-        dirs.push(PathBuf::from(windows));
+        dirs.push(canonical(PathBuf::from(windows)));
     }
     dirs
+}
+
+/// Windows canonicalize returns a `\\?\` prefix; normalize so paths compare equal.
+fn canonical(path: PathBuf) -> PathBuf {
+    path.canonicalize().unwrap_or(path)
 }
 
 /// A file picked through the native dialog. Unlike project-relative paths it
@@ -58,7 +63,7 @@ pub fn checked_file(path: &Path) -> Result<PathBuf> {
 fn system_file_dirs() -> Vec<PathBuf> {
     let mut dirs = system_dirs();
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-        let home = PathBuf::from(home);
+        let home = canonical(PathBuf::from(home));
         dirs.retain(|dir| dir != &home && home.parent() != Some(dir.as_path()));
     }
     dirs
