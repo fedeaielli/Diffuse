@@ -83,7 +83,7 @@ export function Settings() {
   useStore(settings)
   const active = TABS.find((tab) => tab.id === ui.settingsTab) ?? TABS[0]
   const triggers = TABS.map((tab) => (
-    <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start">{tab.label}</TabsTrigger>
+    <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start px-3 py-2">{tab.label}</TabsTrigger>
   ))
   return (
     <Dialog open={ui.settingsOpen} onOpenChange={(next) => { ui.settingsOpen = next }}>
@@ -100,13 +100,13 @@ export function Settings() {
         >
           {ui.narrow ? (
             <ScrollArea className="w-full! shrink-0">
-              <TabsList variant="line" className="flex h-auto w-max min-w-full flex-row items-center justify-start rounded-none border-b p-2">
+              <TabsList variant="line" className="flex h-auto w-max min-w-full flex-row items-center justify-start gap-1 rounded-none border-b p-3">
                 {triggers}
               </TabsList>
               <ScrollBar orientation="horizontal" />
             </ScrollArea>
           ) : (
-            <TabsList variant="line" className="flex h-auto w-48! shrink-0 flex-col justify-start rounded-none border-r p-2">
+            <TabsList variant="line" className="flex h-auto w-56! shrink-0 flex-col justify-start gap-1 rounded-none border-r p-3">
               {triggers}
             </TabsList>
           )}
