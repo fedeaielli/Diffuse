@@ -551,8 +551,6 @@ pub struct PreparedTurn {
     pub used: usize,
     pub degraded: bool,
     pub has_attachments: bool,
-    /// A global chat is isolated: it never searches the indexed projects.
-    pub no_retrieval: bool,
 }
 
 /// The answer after streaming, before it is written to the database. On a
@@ -621,22 +619,18 @@ pub fn prepare_turn(
     if drop_last_assistant && history.last().is_some_and(|message| message.role == "assistant") {
         history.pop();
     }
-    let no_retrieval = chat.project_id.is_none();
-    let hits = if no_retrieval {
-        Vec::new()
-    } else {
-        retrieve::search(
-            db,
-            chat.project_id,
-            question,
-            SearchOptions {
-                mode,
-                top_k: budget.top_k,
-                min_term_hits: retrieval.min_term_hits,
-                embedder,
-            },
-        )?
-    };
+    // None means a global chat: search every project. Some(id) stays scoped.
+    let hits = retrieve::search(
+        db,
+        chat.project_id,
+        question,
+        SearchOptions {
+            mode,
+            top_k: budget.top_k,
+            min_term_hits: retrieval.min_term_hits,
+            embedder,
+        },
+    )?;
     let (sources, history, used) = fit_sources(question, &history, hits, budget)?;
     Ok(PreparedTurn {
         chat_id,
@@ -645,7 +639,6 @@ pub fn prepare_turn(
         used,
         degraded,
         has_attachments,
-        no_retrieval,
     })
 }
 
@@ -663,12 +656,7 @@ pub fn stream_turn(
     emit(AskEvent::Sources { sources: turn.sources.clone() });
 
     if turn.sources.is_empty() && !turn.has_attachments {
-        let content = if turn.no_retrieval {
-            "Attach a file to ask about it."
-        } else {
-            "No indexed source matched this question."
-        }
-        .to_string();
+        let content = "No indexed source matched this question.".to_string();
         emit(AskEvent::Delta { text: content.clone() });
         return Ok(TurnAnswer {
             duration_ms: Some(started.elapsed().as_millis() as i64),
@@ -1079,7 +1067,7 @@ mod tests {
     }
 
     #[test]
-    fn a_global_chat_does_not_search_the_index() {
+    fn a_global_chat_searches_every_project() {
         let dir = tempfile::tempdir().unwrap();
         let (mut db, _) = seeded(dir.path());
         let chat = db.create_chat(None, "Global").unwrap();
@@ -1094,12 +1082,12 @@ mod tests {
             false,
         )
         .unwrap();
-        assert!(turn.no_retrieval);
-        assert!(turn.sources.is_empty());
+        assert!(!turn.sources.is_empty());
+        assert_eq!(turn.sources[0].path, "deploy.md");
     }
 
     #[test]
-    fn a_global_chat_without_attachments_asks_for_one() {
+    fn a_chat_without_sources_abstains() {
         let turn = PreparedTurn {
             chat_id: 1,
             history: Vec::new(),
@@ -1107,7 +1095,6 @@ mod tests {
             used: 10,
             degraded: false,
             has_attachments: false,
-            no_retrieval: true,
         };
         let answer = stream_turn(
             &turn,
@@ -1117,7 +1104,7 @@ mod tests {
             &mut |_| {},
         )
         .unwrap();
-        assert_eq!(answer.content, "Attach a file to ask about it.");
+        assert_eq!(answer.content, "No indexed source matched this question.");
     }
 
     #[test]
@@ -1132,7 +1119,6 @@ mod tests {
             used: 10,
             degraded: false,
             has_attachments: true,
-            no_retrieval: false,
         };
         let answer = stream_turn(
             &turn,
