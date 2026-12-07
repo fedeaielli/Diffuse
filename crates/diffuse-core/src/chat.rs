@@ -404,6 +404,9 @@ pub fn fit_sources(
 ) -> Result<(Vec<Source>, Vec<ChatMessage>, usize)> {
     let mut used = estimate(SYSTEM_PROMPT)? + estimate(question)? + 16;
     let limit = budget.context_window.saturating_sub(64) as usize;
+    if used > limit {
+        return Err(Error::Message("question is too long for this context window".into()));
+    }
     let mut kept_history: Vec<ChatMessage> = Vec::new();
     for message in history.iter().rev().take(budget.history_turns as usize * 2) {
         let cost = estimate(&message.content)? + 4;
@@ -1202,6 +1205,22 @@ mod tests {
         assert_eq!(sources.len(), 1);
         assert!(kept.len() <= 4);
         assert!(used <= 1024 - 64);
+    }
+
+    #[test]
+    fn a_question_larger_than_the_window_is_refused() {
+        let question = "word ".repeat(4000);
+        let result = fit_sources(
+            &question,
+            &[],
+            Vec::new(),
+            Budget {
+                context_window: 1024,
+                top_k: 6,
+                history_turns: 2,
+            },
+        );
+        assert!(result.is_err());
     }
 
     #[test]

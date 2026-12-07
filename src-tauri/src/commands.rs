@@ -426,7 +426,13 @@ fn attached_text(paths: &[String]) -> Result<String> {
         let file = checked_file(std::path::Path::new(path)).map_err(|e| e.to_string())?;
         let preview = read_text(&file, FileKind::from_path(&file.to_string_lossy()))?;
         let name = file.file_name().unwrap_or_default().to_string_lossy();
-        out.push_str(&format!("\n\nFrom {name}:\n{}", preview.text));
+        let extra = format!("\n\nFrom {name}:\n{}", preview.text);
+        // shortcut: the whole question caps at PREVIEW_LIMIT, not each file;
+        // raise it when a prompt needs more than one full preview.
+        if out.len() + extra.len() > PREVIEW_LIMIT {
+            break;
+        }
+        out.push_str(&extra);
     }
     Ok(out)
 }
@@ -1203,6 +1209,22 @@ mod tests {
         assert!(checked_attachment(big.to_str().unwrap(), 4096).is_ok());
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(&big).unwrap();
+    }
+
+    #[test]
+    fn attached_text_caps_the_whole_question() {
+        let dir = std::env::temp_dir();
+        let mut paths = Vec::new();
+        for index in 0..3 {
+            let path = dir.join(format!("diffuse-cap-{index}-{}.txt", std::process::id()));
+            std::fs::write(&path, vec![b'x'; 100_000]).unwrap();
+            paths.push(path.to_string_lossy().to_string());
+        }
+        let joined = attached_text(&paths).unwrap();
+        assert!(joined.len() <= PREVIEW_LIMIT, "{} bytes", joined.len());
+        for path in &paths {
+            let _ = std::fs::remove_file(path);
+        }
     }
 
     #[test]
