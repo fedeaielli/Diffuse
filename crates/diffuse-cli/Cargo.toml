@@ -1,6 +1,6 @@
 [package]
 name = "diffuse-cli"
-version = "0.1.0"
+version = "0.1.1"
 description = "Development CLI for Diffuse: index and eval"
 edition.workspace = true
 license.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "diffuse"
-version = "0.1.0"
+version = "0.1.1"
 description = "Local-first RAG for your own files"
 authors = ["Fede"]
 license.workspace = true
