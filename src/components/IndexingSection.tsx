@@ -21,7 +21,8 @@ export function IndexingSection() {
   useEffect(() => { setExcludes(indexing.excludes.join('\n')) }, [indexing.excludes.length])
 
   return (
-    <div className="space-y-5">
+    <>
+      <div className="space-y-5">
       <section className="space-y-3">
         <h3 className="text-sm font-medium">Watcher</h3>
         <label className="flex items-center gap-2 text-sm">
@@ -47,6 +48,12 @@ export function IndexingSection() {
             onChange={(event) => { indexing.overlapTokens = Number(event.target.value); saveSettingsSoon() }} /></Field>
         </div>
         <FieldDescription>Changing chunk size requires a full reindex.</FieldDescription>
+      </section>
+      </div>
+
+      <div className="space-y-5">
+      <section className="space-y-3">
+        <h3 className="text-sm font-medium">Exclusions</h3>
         <Field><FieldLabel>Exclude globs (one per line)</FieldLabel>
           <Textarea className="min-h-20" value={excludes}
             onChange={(event) => {
@@ -63,6 +70,7 @@ export function IndexingSection() {
           {projects.items.map((project) => <Button key={project.id} variant="outline" size="sm" onClick={() => void startIndex(project.id)}>Reindex {project.name}</Button>)}
         </div>
       </section>
-    </div>
+      </div>
+    </>
   )
 }

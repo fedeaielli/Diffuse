@@ -31,7 +31,8 @@ export function LogsSection() {
   const redacted = filtered.replace(/sk-[A-Za-z0-9_-]+/g, 'sk-***').replace(/Bearer\s+\S+/gi, 'Bearer ***')
 
   return (
-    <div className="space-y-3">
+    <>
+      <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
         <Select value={selected} onValueChange={(value) => { if (value) setSelected(value) }}>
           <SelectTrigger className="w-64"><SelectValue placeholder="Current session" /></SelectTrigger>
@@ -45,8 +46,11 @@ export function LogsSection() {
           onClick={() => void navigator.clipboard.writeText(redacted).then(() => pushToast('Logs copied.', 'success', 'app'))}><CopyIcon /></Button>
       </div>
       <p className="text-xs text-muted-foreground">Keys and file contents are never logged.</p>
+      </div>
+      <div className="min-w-0">
       {text ? <pre className="max-h-[50vh] overflow-auto rounded-md border bg-muted/20 p-3 text-xs leading-relaxed">{redacted || 'No line matches the filter.'}</pre>
         : <div className="space-y-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-4 w-1/2" /></div>}
-    </div>
+      </div>
+    </>
   )
 }

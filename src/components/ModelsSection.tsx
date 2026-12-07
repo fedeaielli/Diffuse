@@ -86,7 +86,8 @@ export function ModelsSection() {
   const percent = progress?.total ? Math.round((progress.done / progress.total) * 100) : null
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-5">
       <section className="space-y-3">
         <h3 className="text-sm font-medium">Provider</h3>
         <div className="grid grid-cols-2 gap-3">
@@ -122,8 +123,10 @@ export function ModelsSection() {
         )}
         {latency !== null && <FieldDescription>Listed {models.length} models in {latency} ms.</FieldDescription>}
       </section>
+      </div>
 
-      <section className="space-y-3 border-t pt-4">
+      <div className="space-y-5">
+      <section className="space-y-3">
         <h3 className="text-sm font-medium">API key</h3>
         <p className="text-xs text-muted-foreground">{hasKey ? 'A key is stored.' : 'No key stored. Local providers often need none.'}</p>
         <div className="flex gap-2">
@@ -147,6 +150,7 @@ export function ModelsSection() {
         </div>
         <p className="text-xs text-muted-foreground">Without the model, answers fall back to keyword search.</p>
       </section>
-    </div>
+      </div>
+    </>
   )
 }

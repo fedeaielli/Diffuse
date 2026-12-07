@@ -50,7 +50,8 @@ export function AccountSection() {
 
   const profile = settings.value.profile
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-5">
       <section className="space-y-3">
         <h3 className="text-sm font-medium">Local profile</h3>
         <div className="flex items-center gap-3">
@@ -66,7 +67,9 @@ export function AccountSection() {
         </div>
         <FieldDescription>No cloud account, no telemetry.</FieldDescription>
       </section>
-      <section className="space-y-2 border-t pt-4">
+      </div>
+      <div className="space-y-5">
+      <section className="space-y-2">
         <h3 className="text-sm font-medium">Data</h3>
         <p className="break-all text-xs text-muted-foreground">
           {stats ? `Data: ${stats.dataDir} · Models: ${stats.modelsDir} · DB ${format(stats.dbBytes)} · Model ${format(stats.modelBytes)}` : 'Reading data…'}
@@ -79,6 +82,7 @@ export function AccountSection() {
           <Switch checked={removeModel} onCheckedChange={setRemoveModel} /> Also remove the downloaded embedding model
         </label>
       </section>
-    </div>
+      </div>
+    </>
   )
 }

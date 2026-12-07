@@ -21,32 +21,42 @@ function Appearance() {
   useStore(settings)
   const appearance = settings.value.appearance
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <Field>
-        <FieldLabel>Theme</FieldLabel>
-        <Select value={appearance.theme} onValueChange={(value) => { if (!value) return; appearance.theme = value; applyTheme(value); applyAccent(appearance.accent) }}>
-          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-          <SelectContent>{THEMES.map((theme) => <SelectItem key={theme.id} value={theme.id}>{theme.label}</SelectItem>)}</SelectContent>
-        </Select>
-      </Field>
-      <Field>
-        <FieldLabel>Accent</FieldLabel>
-        <div className="flex flex-wrap gap-2">
-          {['#0078d4', '#0f766e', '#7c3aed', '#c2410c', '#2563eb'].map((color) => (
-            <button key={color} type="button" aria-label={`Accent ${color}`}
-              className="size-7 rounded-full border-2 border-background ring-1 ring-border"
-              style={{ background: color, outline: appearance.accent === color ? `2px solid ${color}` : undefined }}
-              onClick={() => { appearance.accent = color; applyAccent(color) }} />
-          ))}
+    <>
+      <div className="space-y-5">
+        <Field>
+          <FieldLabel>Theme</FieldLabel>
+          <Select value={appearance.theme} onValueChange={(value) => { if (!value) return; appearance.theme = value; applyTheme(value); applyAccent(appearance.accent) }}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>{THEMES.map((theme) => <SelectItem key={theme.id} value={theme.id}>{theme.label}</SelectItem>)}</SelectContent>
+          </Select>
+        </Field>
+        <Field>
+          <FieldLabel>UI font size · {appearance.uiFontSize}px</FieldLabel>
+          <Slider min={12} max={20} step={1} value={[appearance.uiFontSize] as number[]}
+            onValueChange={(value) => { const size = Number(Array.isArray(value) ? value[0] : value); appearance.uiFontSize = size; document.documentElement.style.fontSize = `${size}px` }}
+            className="w-full" />
+        </Field>
+      </div>
+      <div className="space-y-5">
+        <Field>
+          <FieldLabel>Accent</FieldLabel>
+          <div className="flex flex-wrap gap-2">
+            {['#0078d4', '#0f766e', '#7c3aed', '#c2410c', '#2563eb'].map((color) => (
+              <button key={color} type="button" aria-label={`Accent ${color}`}
+                className="size-7 rounded-full border-2 border-background ring-1 ring-border"
+                style={{ background: color, outline: appearance.accent === color ? `2px solid ${color}` : undefined }}
+                onClick={() => { appearance.accent = color; applyAccent(color) }} />
+            ))}
+          </div>
+        </Field>
+        <div className="rounded-lg border bg-muted/30 p-4">
+          <p className="text-xs text-muted-foreground">Preview</p>
+          <p className="mt-2 font-medium" style={{ color: appearance.accent, fontSize: `${appearance.uiFontSize}px` }}>
+            The answer is in the sources [1].
+          </p>
         </div>
-      </Field>
-      <Field className="md:col-span-2">
-        <FieldLabel>UI font size · {appearance.uiFontSize}px</FieldLabel>
-        <Slider min={12} max={20} step={1} value={[appearance.uiFontSize] as number[]}
-          onValueChange={(value) => { const size = Number(Array.isArray(value) ? value[0] : value); appearance.uiFontSize = size; document.documentElement.style.fontSize = `${size}px` }}
-          className="w-full" />
-      </Field>
-    </div>
+      </div>
+    </>
   )
 }
 
@@ -108,7 +118,11 @@ export function Settings() {
                     <CardTitle>{active.title}</CardTitle>
                     {active.description && <CardDescription>{active.description}</CardDescription>}
                   </CardHeader>
-                  <CardContent>{CONTENT[active.id]}</CardContent>
+                  <CardContent className="p-6">
+                    <div className={ui.narrow ? 'grid grid-cols-1 gap-6' : 'grid grid-cols-2 items-start gap-x-8 gap-y-6'}>
+                      {CONTENT[active.id]}
+                    </div>
+                  </CardContent>
                 </Card>
               </TabsContent>
             </div>
