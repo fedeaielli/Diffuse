@@ -726,12 +726,14 @@ fn answer_from_stream(
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(failure) => {
+            let (content, found) = validate_citations(&content, sources);
+            let citations_json = (!found.is_empty()).then(|| serde_json::to_string(&found).ok()).flatten();
             return Ok(TurnAnswer {
                 duration_ms: None,
                 content,
                 reasoning: (!reasoning.is_empty()).then_some(reasoning),
-                citations: Vec::new(),
-                citations_json: None,
+                citations: found,
+                citations_json,
                 error: Some(failure.to_string()),
                 stopped: false,
                 truncated: false,
@@ -925,6 +927,22 @@ mod tests {
         assert_eq!(answer.content, "Half an answer");
         assert_eq!(answer.reasoning.as_deref(), Some("thinking"));
         assert!(answer.error.unwrap().contains("connection reset"));
+    }
+
+    #[test]
+    fn a_failed_stream_drops_unbacked_citation_markers() {
+        let sources = vec![Source::from_hit(1, &hit(1, "notes/a.md", "A."))];
+        let answer = answer_from_stream(
+            "Half [1] and bad [9].".into(),
+            String::new(),
+            42,
+            &sources,
+            Err(Error::Message("connection reset".into())),
+        )
+        .unwrap();
+        assert_eq!(answer.content, "Half [1] and bad .");
+        assert_eq!(answer.citations.len(), 1);
+        assert!(answer.citations[0].validated);
     }
 
     #[test]
