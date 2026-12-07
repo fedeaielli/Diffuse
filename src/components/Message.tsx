@@ -10,6 +10,7 @@ import { citationsOf } from '@/stores/chats'
 import { externalHref, highlightCode, renderMarkdown } from '@/lib/utils/markdown'
 import { formatDuration } from '@/lib/utils/format'
 import { confirmDialog } from '@/stores/confirm'
+import { pushToast } from '@/stores/toasts'
 import { openExternal } from '@/lib/utils/open'
 
 function Action({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
@@ -50,9 +51,14 @@ export function Message({
   }, [message.content, message.role])
 
   async function copy() {
-    await navigator.clipboard.writeText(message.content)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(message.content)
+      setCopied(true)
+      pushToast('Copied to clipboard.', 'success', 'app')
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      pushToast('Clipboard unavailable.', 'warning', 'app')
+    }
   }
 
   function onClick(event: React.MouseEvent<HTMLDivElement>) {

@@ -73,6 +73,7 @@ export async function addProject(): Promise<Project | null> {
     // Without the embedding model the index run would only fail; onboarding
     // offers the download, then the user can reindex.
     if (indexState.modelReady) void startIndex(project.id)
+    pushToast(`Project “${project.name}” added.`, 'success', 'app')
     return project
   } catch (error) {
     pushToast(String(error), 'error', 'app', { title: 'Cannot add the folder' })
@@ -114,6 +115,7 @@ export async function removeProject(id: number) {
       chats.sources = []
       chats.citations = []
     }
+    pushToast('Project removed.', 'info', 'app')
   } catch (error) {
     pushToast(String(error), 'error', 'app')
   }

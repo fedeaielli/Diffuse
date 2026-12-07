@@ -169,6 +169,7 @@ export async function createChat(projectId: number | null = null): Promise<Chat 
     chats.sources = []
     chats.citations = []
     if (ui.narrow) ui.sidebarOpen = false
+    pushToast('New chat created.', 'success', 'app')
     return chat
   } catch (error) {
     pushToast(`Could not create the chat: ${String(error)}`, 'error', 'app')
@@ -214,6 +215,7 @@ export async function deleteChat(id: number) {
       chats.citations = []
       if (chats.activeId !== null) await loadMessages(chats.activeId)
     }
+    pushToast('Chat deleted.', 'info', 'app')
   } catch (error) {
     pushToast(`Could not delete the chat: ${String(error)}`, 'error', 'app')
   }
@@ -439,6 +441,7 @@ export async function stopStreaming(chatId: number) {
   chats.stoppingIds.push(chatId)
   try {
     await invoke('chat_stop', { chatId })
+    pushToast('Generation stopped.', 'info', 'app')
   } catch (error) {
     pushToast(`Could not stop: ${String(error)}`, 'error', 'app')
   }
