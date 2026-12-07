@@ -211,7 +211,13 @@ fn retain_content_terms(hits: &mut Vec<Hit>, terms: &[String], min_hits: u32) {
                 continue;
             }
             let stem: String = word.chars().take(STEM_CHARS).collect();
-            if wanted.contains(stem.as_str()) {
+            // FTS already matched "deploy*" against "deployment"; do not undo
+            // that here when the question used the shorter word.
+            if wanted.contains(stem.as_str())
+                || wanted.iter().any(|term| {
+                    term.chars().count() >= PREFIX_MIN_CHARS && stem.starts_with(term)
+                })
+            {
                 matched.insert(stem);
             }
         }
@@ -325,6 +331,21 @@ mod tests {
         let mut on_topic = hit();
         retain_content_terms(&mut on_topic, &content_terms("rank fusion"), 1);
         assert_eq!(on_topic.len(), 1);
+    }
+
+    #[test]
+    fn a_prefix_match_survives_the_content_filter() {
+        let mut hits = vec![Hit {
+            chunk_id: 1,
+            text: "Read the deployment checklist before release.".into(),
+            locator: "L1–1".into(),
+            project_id: 1,
+            rel_path: "runbook.md".into(),
+            project_name: "demo".into(),
+            score: 1.0,
+        }];
+        retain_content_terms(&mut hits, &content_terms("deploy"), 1);
+        assert_eq!(hits.len(), 1);
     }
 
     fn hit(chunk_id: i64, rel_path: &str, project_id: i64) -> Hit {
