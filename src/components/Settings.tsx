@@ -1,0 +1,108 @@
+import type { ReactNode } from 'react'
+import { useStore } from '@/stores/reactive'
+import { ui, type SettingsTab } from '@/stores/ui'
+import { applyAccent, applyTheme, THEMES } from '@/lib/utils/themes'
+import { settings } from '@/stores/settings'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Slider } from '@/components/ui/slider'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { ModelsSection } from '@/components/ModelsSection'
+import { IndexingSection } from '@/components/IndexingSection'
+import { LogsSection } from '@/components/LogsSection'
+import { AccountSection } from '@/components/AccountSection'
+import { AboutSection } from '@/components/AboutSection'
+
+function Appearance() {
+  useStore(ui)
+  useStore(settings)
+  const appearance = settings.value.appearance
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <Field>
+        <FieldLabel>Theme</FieldLabel>
+        <Select value={appearance.theme} onValueChange={(value) => { if (!value) return; appearance.theme = value; applyTheme(value); applyAccent(appearance.accent) }}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>{THEMES.map((theme) => <SelectItem key={theme.id} value={theme.id}>{theme.label}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>
+      <Field>
+        <FieldLabel>Accent</FieldLabel>
+        <div className="flex flex-wrap gap-2">
+          {['#0078d4', '#0f766e', '#7c3aed', '#c2410c', '#2563eb'].map((color) => (
+            <button key={color} type="button" aria-label={`Accent ${color}`}
+              className="size-7 rounded-full border-2 border-background ring-1 ring-border"
+              style={{ background: color, outline: appearance.accent === color ? `2px solid ${color}` : undefined }}
+              onClick={() => { appearance.accent = color; applyAccent(color) }} />
+          ))}
+        </div>
+      </Field>
+      <Field className="md:col-span-2">
+        <FieldLabel>UI font size · {appearance.uiFontSize}px</FieldLabel>
+        <Slider min={12} max={20} step={1} value={[appearance.uiFontSize] as number[]}
+          onValueChange={(value) => { const size = Number(Array.isArray(value) ? value[0] : value); appearance.uiFontSize = size; document.documentElement.style.fontSize = `${size}px` }}
+          className="w-full" />
+      </Field>
+    </div>
+  )
+}
+
+const TABS: { id: SettingsTab; label: string; title: string; description?: string }[] = [
+  { id: 'appearance', label: 'Appearance', title: 'Appearance', description: 'Theme, accent and text size.' },
+  { id: 'models', label: 'Models', title: 'Models', description: 'Provider, model and the local embedding weights.' },
+  { id: 'indexing', label: 'Indexing', title: 'Indexing', description: 'What gets indexed and when.' },
+  { id: 'logs', label: 'Logs', title: 'Logs', description: 'Session and rotated logs. Keys are never logged.' },
+  { id: 'account', label: 'Account', title: 'Account', description: 'Local profile and data.' },
+  { id: 'about', label: 'About', title: 'About', description: 'Version and credits.' },
+]
+
+const CONTENT: Record<SettingsTab, ReactNode> = {
+  appearance: <Appearance />,
+  models: <ModelsSection />,
+  indexing: <IndexingSection />,
+  logs: <LogsSection />,
+  account: <AccountSection />,
+  about: <AboutSection />,
+}
+
+export function Settings() {
+  useStore(ui)
+  useStore(settings)
+  return (
+    <Dialog open={ui.settingsOpen} onOpenChange={(next) => { ui.settingsOpen = next }}>
+      <DialogContent className="flex max-h-[85vh] w-[min(920px,95vw)] max-w-none sm:max-w-none! flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 gap-1 border-b p-4">
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>Local preferences. Provider keys stay in the OS keyring.</DialogDescription>
+        </DialogHeader>
+        <Tabs
+          orientation={ui.narrow ? 'horizontal' : 'vertical'}
+          value={ui.settingsTab}
+          onValueChange={(value) => { ui.settingsTab = value as SettingsTab }}
+          className={ui.narrow ? 'flex flex-col gap-0' : 'flex flex-row gap-0'}
+        >
+          <TabsList variant="line" className={ui.narrow
+            ? 'flex h-auto w-full! shrink-0 flex-row justify-start overflow-x-auto rounded-none border-b p-2'
+            : 'flex h-auto w-48! shrink-0 flex-col justify-start rounded-none border-r p-2'}>
+            {TABS.map((tab) => <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start">{tab.label}</TabsTrigger>)}
+          </TabsList>
+          <div className="max-h-[70vh] min-w-0 overflow-y-auto p-4">
+            {TABS.map((tab) => (
+              <TabsContent key={tab.id} value={tab.id} className="w-full">
+                <Card className="flex w-full flex-col overflow-hidden">
+                  <CardHeader className="shrink-0 border-b">
+                    <CardTitle>{tab.title}</CardTitle>
+                    {tab.description && <CardDescription>{tab.description}</CardDescription>}
+                  </CardHeader>
+                  <CardContent>{CONTENT[tab.id]}</CardContent>
+                </Card>
+              </TabsContent>
+            ))}
+          </div>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
+  )
+}

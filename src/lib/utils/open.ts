@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { pushToast } from '../stores/toasts.svelte'
+import { pushToast } from '@/stores/toasts'
 
 /// Opens a link in the browser. When no opener works the link is copied, so a
 /// bare desktop cannot leave the user stuck.

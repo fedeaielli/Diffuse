@@ -14,17 +14,21 @@ Third-party assets and libraries:
 
 - Hanken Grotesk font, Copyright (c) The Hanken Grotesk Project Authors,
   SIL Open Font License 1.1. See public/fonts/OFL.txt.
-- Lucide icons, Copyright (c) Lucide Contributors, ISC License. Path data is
-  copied into src/lib/components/Icon.svelte.
+- Lucide icons, Copyright (c) Lucide Contributors, ISC License. Used through
+  lucide-react in the React UI.
+- shadcn/ui, MIT License. The files in src/components/ui/ are generated from
+  the official registry (style base-rhea) with `npx shadcn@latest add`; AI
+  Elements patterns in src/components/ai/ are compositions of those components.
+- React, MIT License. React 19 renders the UI.
 - Thinking orbs, Copyright (c) 2026 Jakub Antalik / Libraries.dev, MIT License.
-  The searching and working geometries are ported to Svelte in
-  src/lib/components/ThinkingOrb.svelte.
+  The searching and working geometries are ported to React in
+  src/components/ThinkingOrb.tsx.
+- Radix/Base UI primitives, Tailwind CSS, sonner and cmdk, MIT License.
 - intfloat/multilingual-e5-small, MIT License.
 - PDFium, Copyright 2014 The PDFium Authors, BSD 3-Clause License. The
   encrypted.pdf test fixture comes from PDFium testing/resources, same license.
 - fastembed-rs, Apache License 2.0.
 - Tauri, MIT or Apache-2.0.
-- Svelte, MIT License.
 
 Diffuse is not affiliated with GitPad or with any LLM provider. Model files are
 downloaded by the user and remain subject to their own licenses.

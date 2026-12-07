@@ -1,6 +1,6 @@
 // Derived from GitPad (GPL-3.0), commit 327f105.
 import { describe, expect, it } from 'vitest'
-import { chatTopK, inScope, type Chat } from './chats.svelte'
+import { chatTopK, inScope, type Chat } from '../../stores/chats'
 
 const chat = (settingsJson: string | null): Chat => ({
   id: 1,
