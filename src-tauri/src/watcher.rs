@@ -67,6 +67,7 @@ fn reindex(state: &AppState, project_id: i64) {
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| "project removed".to_string())?
         };
+        let previous_status = project.status.clone();
         let options = IndexOptions {
             walk: WalkOptions {
                 max_text_bytes: config.indexing.max_text_bytes,
@@ -80,12 +81,15 @@ fn reindex(state: &AppState, project_id: i64) {
         };
         let mut db =
             Db::connect(&state.data_dir.join("diffuse.db")).map_err(|e| e.to_string())?;
-        index_project(&mut db, &project, embedder.as_ref(), &options, &cancel, |_| {}).map_err(
-            |e| {
-                let _ = db.set_project_status(project_id, "error");
-                e.to_string()
-            },
-        )?;
+        let outcome = index_project(&mut db, &project, embedder.as_ref(), &options, &cancel, |_| {})
+            .map_err(|e| e.to_string());
+        // index_project writes status for manual runs; a watcher run only
+        // refreshes files, so put back whatever the UI was showing.
+        {
+            let mut shared = state.db.lock().map_err(|_| "db lock poisoned")?;
+            let _ = shared.set_project_status(project_id, &previous_status);
+        }
+        outcome?;
         let _ = state.app.emit(
             "index-files-changed",
             serde_json::json!({ "projectId": project_id }),
