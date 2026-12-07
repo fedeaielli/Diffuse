@@ -70,6 +70,24 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+fn message_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredMessage> {
+    Ok(StoredMessage {
+        id: row.get(0)?,
+        chat_id: row.get(1)?,
+        role: row.get(2)?,
+        content: row.get(3)?,
+        reasoning: row.get(4)?,
+        created_at: row.get(5)?,
+        model: row.get(6)?,
+        tokens_in: row.get(7)?,
+        tokens_out: row.get(8)?,
+        citations_json: row.get(9)?,
+        error: row.get(10)?,
+        duration_ms: row.get(11)?,
+        attachments_json: row.get(12)?,
+    })
+}
+
 impl Db {
     pub fn open(path: &Path) -> Result<Self> {
         let db = Self::connect(path)?;
@@ -625,45 +643,29 @@ impl Db {
         Ok(())
     }
 
-    /// Every distinct attachment path ever used in this chat, oldest first.
-    pub fn attachments(&self, chat_id: i64) -> Result<Vec<String>> {
-        let mut out = Vec::new();
-        for message in self.messages(chat_id)? {
-            let Some(raw) = message.attachments_json else { continue };
-            let Ok(paths) = serde_json::from_str::<Vec<String>>(&raw) else { continue };
-            for path in paths {
-                if !out.contains(&path) {
-                    out.push(path);
-                }
-            }
-        }
-        Ok(out)
-    }
-
     pub fn messages(&self, chat_id: i64) -> Result<Vec<StoredMessage>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, chat_id, role, content, reasoning, created_at, model,
                     tokens_in, tokens_out, citations_json, error, duration_ms, attachments_json
              FROM messages WHERE chat_id = ?1 ORDER BY id ASC",
         )?;
-        let rows = stmt.query_map(params![chat_id], |row| {
-            Ok(StoredMessage {
-                id: row.get(0)?,
-                chat_id: row.get(1)?,
-                role: row.get(2)?,
-                content: row.get(3)?,
-                reasoning: row.get(4)?,
-                created_at: row.get(5)?,
-                model: row.get(6)?,
-                tokens_in: row.get(7)?,
-                tokens_out: row.get(8)?,
-                citations_json: row.get(9)?,
-                error: row.get(10)?,
-                duration_ms: row.get(11)?,
-                attachments_json: row.get(12)?,
-            })
-        })?;
+        let rows = stmt.query_map(params![chat_id], message_from_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Only the newest rows, in chronological order. A long chat must not make
+    /// every question read its entire history.
+    pub fn recent_messages(&self, chat_id: i64, limit: u32) -> Result<Vec<StoredMessage>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, chat_id, role, content, reasoning, created_at, model,
+                    tokens_in, tokens_out, citations_json, error, duration_ms, attachments_json
+             FROM messages WHERE chat_id = ?1 ORDER BY id DESC LIMIT ?2",
+        )?;
+        let mut rows: Vec<StoredMessage> = stmt
+            .query_map(params![chat_id, limit], message_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.reverse();
+        Ok(rows)
     }
 
     pub fn add_message(&mut self, chat_id: i64, message: NewMessage) -> Result<StoredMessage> {
@@ -935,6 +937,20 @@ mod tests {
         db.delete_chat(chat.id).unwrap();
         assert!(db.messages(chat.id).unwrap().is_empty());
         assert!(db.chats().unwrap().is_empty());
+    }
+
+    #[test]
+    fn recent_messages_are_bounded_and_chronological() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let chat = db.create_chat(None, "Long").unwrap();
+        for content in ["one", "two", "three", "four"] {
+            db.add_message(chat.id, NewMessage { role: "user".into(), content: content.into(), ..Default::default() }).unwrap();
+        }
+        let recent = db.recent_messages(chat.id, 2).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].content, "three");
+        assert_eq!(recent[1].content, "four");
     }
 
     #[test]

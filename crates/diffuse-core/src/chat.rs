@@ -600,8 +600,9 @@ pub fn prepare_turn(
         mode = RetrievalMode::Fts;
     }
 
+    let history_limit = budget.history_turns.saturating_mul(2).saturating_add(4);
     let mut history: Vec<ChatMessage> = db
-        .messages(chat_id)?
+        .recent_messages(chat_id, history_limit)?
         .into_iter()
         .filter(|message| message.error.is_none() && !message.content.is_empty())
         .map(|message| ChatMessage::new(&message.role, message.content))

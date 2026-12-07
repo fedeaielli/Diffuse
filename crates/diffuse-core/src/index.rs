@@ -177,8 +177,16 @@ pub fn index_project(
                     keep.push(candidate.rel.clone());
                     continue;
                 }
+                if cancel.load(Ordering::Relaxed) {
+                    report.cancelled = true;
+                    break;
+                }
                 let texts: Vec<&str> = chunks.iter().map(|c| c.text.as_str()).collect();
                 let vectors = embedder.embed_passages(&texts)?;
+                if cancel.load(Ordering::Relaxed) {
+                    report.cancelled = true;
+                    break;
+                }
                 report.chunks += chunks.len();
                 report.files_indexed += 1;
                 keep.push(candidate.rel.clone());

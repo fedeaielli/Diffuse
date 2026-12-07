@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use diffuse_core::chat::{self, AskEvent, ChatConfig};
 use diffuse_core::chunk::ChunkOptions;
@@ -31,6 +31,19 @@ type Result<T> = std::result::Result<T, String>;
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
     mutex.lock().map_err(|_| "internal lock poisoned".to_string())
+}
+
+/// A reset must not delete rows while a worker is still past its cancel check.
+fn wait_for_workers(state: &AppState) {
+    let start = Instant::now();
+    loop {
+        let busy = state.cancels.lock().map(|map| !map.is_empty()).unwrap_or(false)
+            || state.index_cancels.lock().map(|map| !map.is_empty()).unwrap_or(false);
+        if !busy || start.elapsed() >= Duration::from_secs(2) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 fn host_of(url: &str) -> &str {
@@ -551,7 +564,7 @@ pub async fn chat_regenerate(
     tauri::async_runtime::spawn_blocking(move || {
         let (question, attachments) = {
             let db = lock(&state.db)?;
-            let messages = db.messages(chat_id).map_err(|e| e.to_string())?;
+            let messages = db.recent_messages(chat_id, 16).map_err(|e| e.to_string())?;
             let last = messages
                 .iter()
                 .rev()
@@ -882,8 +895,15 @@ pub fn file_open(
         .map_err(|e| e.to_string())
 }
 
+fn external_url_ok(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
 #[tauri::command]
 pub fn open_url(app: AppHandle, url: String) -> Result<()> {
+    if !external_url_ok(&url) {
+        return Err("Only http(s) links can be opened".into());
+    }
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
@@ -943,6 +963,7 @@ pub fn data_reset(state: State<'_, Arc<AppState>>, remove_model: bool) -> Result
     if let Ok(mut watchers) = state.watchers.lock() {
         watchers.clear();
     }
+    wait_for_workers(state.inner());
     lock(&state.db)?.reset_data().map_err(|e| e.to_string())?;
     if remove_model {
         state.reset_embedder();
@@ -1089,6 +1110,14 @@ mod tests {
         );
         assert_eq!(model_tuning(&config, "m1"), (0.9, 0.6));
         assert_eq!(model_tuning(&config, "m2"), (0.4, 0.7));
+    }
+
+    #[test]
+    fn only_http_links_reach_the_os_opener() {
+        assert!(external_url_ok("https://example.com/a"));
+        assert!(external_url_ok("http://localhost:1234"));
+        assert!(!external_url_ok("file:///etc/passwd"));
+        assert!(!external_url_ok("mailto:someone@example.com"));
     }
 
     #[test]
