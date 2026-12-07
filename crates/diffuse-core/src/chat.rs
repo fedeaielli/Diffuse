@@ -12,6 +12,9 @@ use crate::model::{Hit, NewMessage, StoredMessage};
 use crate::retrieve::{self, SearchOptions};
 use crate::settings::{Budget, Retrieval, RetrievalMode};
 
+/// A stream that never ends must not grow the answer forever.
+const MAX_STREAM_BYTES: usize = 1_000_000;
+
 /// The provider is an OpenAI-compatible endpoint; the key never leaves the
 /// keyring, so it arrives here only for the duration of a request.
 #[derive(Debug, Clone)]
@@ -220,6 +223,9 @@ fn read_sse(
             if let Some(reason) = choice.finish_reason {
                 outcome.finish_reason = Some(reason);
             }
+        }
+        if outcome.content.len() + outcome.reasoning.len() > MAX_STREAM_BYTES {
+            return Err(Error::Message("provider response exceeded the output limit".into()));
         }
     }
     Ok(outcome)
@@ -1204,5 +1210,16 @@ mod tests {
         let outcome = read_sse(std::io::Cursor::new(sse), &cancel, |_| events += 1).unwrap();
         assert!(outcome.stopped);
         assert_eq!(events, 0);
+    }
+
+    #[test]
+    fn a_stream_that_never_ends_is_capped() {
+        let chunk = "a".repeat(1000);
+        let mut sse = String::new();
+        for _ in 0..1100 {
+            sse.push_str(&format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{chunk}\"}}}}]}}\n\n"));
+        }
+        let outcome = read_sse(std::io::Cursor::new(sse), &AtomicBool::new(false), |_| {});
+        assert!(outcome.is_err());
     }
 }

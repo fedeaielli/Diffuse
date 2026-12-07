@@ -70,6 +70,7 @@ const CONTENT: Record<SettingsTab, ReactNode> = {
 export function Settings() {
   useStore(ui)
   useStore(settings)
+  const active = TABS.find((tab) => tab.id === ui.settingsTab) ?? TABS[0]
   return (
     <Dialog open={ui.settingsOpen} onOpenChange={(next) => { ui.settingsOpen = next }}>
       <DialogContent className="flex max-h-[85vh] w-[min(920px,95vw)] max-w-none sm:max-w-none! flex-col gap-0 overflow-hidden p-0">
@@ -89,17 +90,15 @@ export function Settings() {
             {TABS.map((tab) => <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start">{tab.label}</TabsTrigger>)}
           </TabsList>
           <div className="max-h-[70vh] min-w-0 overflow-y-auto p-4">
-            {TABS.map((tab) => (
-              <TabsContent key={tab.id} value={tab.id} className="w-full">
-                <Card className="flex w-full flex-col overflow-hidden">
-                  <CardHeader className="shrink-0 border-b">
-                    <CardTitle>{tab.title}</CardTitle>
-                    {tab.description && <CardDescription>{tab.description}</CardDescription>}
-                  </CardHeader>
-                  <CardContent>{CONTENT[tab.id]}</CardContent>
-                </Card>
-              </TabsContent>
-            ))}
+            <TabsContent value={active.id} className="w-full">
+              <Card className="flex w-full flex-col overflow-hidden">
+                <CardHeader className="shrink-0 border-b">
+                  <CardTitle>{active.title}</CardTitle>
+                  {active.description && <CardDescription>{active.description}</CardDescription>}
+                </CardHeader>
+                <CardContent>{CONTENT[active.id]}</CardContent>
+              </Card>
+            </TabsContent>
           </div>
         </Tabs>
       </DialogContent>

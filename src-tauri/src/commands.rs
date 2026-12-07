@@ -406,17 +406,6 @@ fn auto_title(question: &str) -> String {
     line.chars().take(60).collect()
 }
 
-/// The chat keeps its attachments across turns: new ones join the saved ones.
-fn attachments_for_turn(db: &Db, chat_id: i64, current: &[String]) -> Result<Vec<String>> {
-    let mut paths = db.attachments(chat_id).map_err(|e| e.to_string())?;
-    for path in current {
-        if !paths.contains(path) {
-            paths.push(path.clone());
-        }
-    }
-    Ok(paths)
-}
-
 /// Read the picked files again at send time, so a changed file is included.
 fn attached_text(paths: &[String]) -> Result<String> {
     let mut out = String::new();
@@ -438,11 +427,7 @@ fn run_turn(
     channel: &Channel<AskEvent>,
 ) -> Result<()> {
     let stored_question = question;
-    let carried = {
-        let db = lock(&state.db)?;
-        attachments_for_turn(&db, chat_id, attachments)?
-    };
-    let extra = attached_text(&carried)?;
+    let extra = attached_text(attachments)?;
     let question = format!("{question}{extra}");
     let question = question.as_str();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -503,7 +488,7 @@ fn run_turn(
                 question,
                 &retrieval,
                 !insert_user,
-                !carried.is_empty(),
+                !attachments.is_empty(),
             )
             .map_err(|e| e.to_string())?
         };
@@ -1088,29 +1073,6 @@ pub fn app_log(level: String, category: String, message: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn attachments_carry_across_turns() {
-        let path = std::env::temp_dir().join(format!("diffuse-attach-turn-{}.db", std::process::id()));
-        let _ = std::fs::remove_file(&path);
-        let mut db = Db::open(&path).unwrap();
-        let chat = db.create_chat(None, "global").unwrap();
-        db.add_message(
-            chat.id,
-            NewMessage {
-                role: "user".into(),
-                content: "first".into(),
-                attachments_json: Some(r#"["/tmp/a.md","/tmp/b.pdf"]"#.into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let carried = attachments_for_turn(&db, chat.id, &[]).unwrap();
-        assert_eq!(carried, vec!["/tmp/a.md", "/tmp/b.pdf"]);
-        let carried = attachments_for_turn(&db, chat.id, &["/tmp/c.txt".into()]).unwrap();
-        assert_eq!(carried, vec!["/tmp/a.md", "/tmp/b.pdf", "/tmp/c.txt"]);
-        let _ = std::fs::remove_file(&path);
-    }
 
     #[test]
     fn per_model_tuning_falls_back_to_the_provider() {

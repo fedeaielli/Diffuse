@@ -24,12 +24,21 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FilePreview } from '@/components/FilePreview'
 import { SourcePreview } from '@/components/SourcePreview'
 
-function applyWindowWidth() {
-  ui.narrow = window.innerWidth < 720
+let wasNarrow: boolean | null = null
+
+function closeDrawersIfNarrow() {
   if (ui.narrow) {
     ui.sidebarOpen = false
     ui.rightPanelOpen = false
   }
+}
+
+function applyWindowWidth() {
+  const narrow = window.innerWidth < 720
+  const entered = narrow && wasNarrow !== true
+  ui.narrow = narrow
+  if (entered) closeDrawersIfNarrow()
+  wasNarrow = narrow
 }
 
 export default function App() {
@@ -56,7 +65,7 @@ export default function App() {
       ui.sidebarOpen = settings.value.ui.sidebarOpen
       ui.sidebarWidth = settings.value.ui.sidebarWidth
       // The saved layout must pass the same width check as a live resize.
-      applyWindowWidth()
+      closeDrawersIfNarrow()
       await loadProjects()
       await listenIndexEvents()
       await loadChats()
