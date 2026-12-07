@@ -67,8 +67,3 @@ export function highlightCode(element: HTMLElement) {
     }
   }
 }
-
-export function plainText(html: string): string {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  return doc.body.textContent ?? ''
-}

@@ -812,28 +812,6 @@ fn read_text(path: &std::path::Path, declared: FileKind) -> Result<FilePreview> 
     })
 }
 
-fn chat_markdown(title: &str, messages: &[StoredMessage]) -> String {
-    let mut out = format!("# {title}\n\n");
-    for message in messages {
-        let who = if message.role == "user" { "You" } else { "Diffuse" };
-        out.push_str(&format!("## {who}\n\n{}\n\n", message.content));
-    }
-    out
-}
-
-#[tauri::command]
-pub fn chat_export(state: State<'_, Arc<AppState>>, chat_id: i64, path: String) -> Result<()> {
-    let db = lock(&state.db)?;
-    let chat = db.chat(chat_id).map_err(|e| e.to_string())?
-        .ok_or_else(|| "chat not found".to_string())?;
-    let messages = db.messages(chat_id).map_err(|e| e.to_string())?;
-    write_atomic(
-        std::path::Path::new(&path),
-        chat_markdown(&chat.title, &messages).as_bytes(),
-    )
-    .map_err(|e| e.to_string())
-}
-
 #[tauri::command]
 pub fn file_preview(
     state: State<'_, Arc<AppState>>,
@@ -1196,30 +1174,6 @@ mod tests {
         assert!(model_cache_hit(&cached, 101, 12).is_none());
         assert!(model_cache_hit(&cached, 100, 13).is_none());
         assert!(model_cache_hit(&None, 100, 12).is_none());
-    }
-
-    #[test]
-    fn exported_markdown_keeps_both_sides_of_the_chat() {
-        let message = |role: &str, content: &str| StoredMessage {
-            id: 1,
-            chat_id: 1,
-            role: role.into(),
-            content: content.into(),
-            reasoning: None,
-            created_at: 1,
-            model: None,
-            tokens_in: None,
-            tokens_out: None,
-            citations_json: None,
-            error: None,
-            duration_ms: None,
-            attachments_json: None,
-        };
-        let md = chat_markdown(
-            "Deploy",
-            &[message("user", "Why?"), message("assistant", "Because [1].")],
-        );
-        assert!(md.starts_with("# Deploy\n\n## You\n\nWhy?\n\n## Diffuse\n\nBecause [1]."));
     }
 
     #[test]
