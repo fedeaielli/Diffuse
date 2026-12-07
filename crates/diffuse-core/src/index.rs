@@ -67,13 +67,15 @@ pub fn index_project(
             file: candidate.rel.clone(),
         });
 
-        // Hash only when the cheap signature changed: a rescan of an unchanged
-        // tree must not read every file.
+        let bytes = std::fs::read(&candidate.abs)?;
+        let hash = blake3::hash(&bytes).to_hex().to_string();
         if let Some(meta) = db.file_meta(project.id, &candidate.rel)? {
             // A stored error is not a finished index: try it again even when
-            // the file signature did not change.
+            // the file signature did not change. Size and mtime can be copied
+            // with the file, so the hash is the only real skip test.
             if !model_changed
                 && meta.status != "error"
+                && meta.hash == hash
                 && meta.size == candidate.size
                 && meta.mtime == candidate.mtime
             {
@@ -82,9 +84,6 @@ pub fn index_project(
                 continue;
             }
         }
-
-        let bytes = std::fs::read(&candidate.abs)?;
-        let hash = blake3::hash(&bytes).to_hex().to_string();
         let parsed = if candidate.kind == FileKind::Pdf {
             parse::parse(&candidate.abs, candidate.kind)
         } else {
@@ -313,6 +312,34 @@ mod tests {
         )
         .unwrap();
         assert_eq!(second.files_indexed, 1);
+    }
+
+    #[test]
+    fn a_same_signature_edit_is_reindexed_when_the_hash_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let file = root.join("a.md");
+        std::fs::write(&file, "cat").unwrap();
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        let embedder = FakeEmbedder::new();
+        let opts = IndexOptions::default();
+        index_project(&mut db, &project, &embedder, &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        let mtime = db.file_meta(project.id, "a.md").unwrap().unwrap().mtime;
+
+        std::fs::write(&file, "dog").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_millis(mtime as u64)))
+            .unwrap();
+
+        let second = index_project(&mut db, &project, &embedder, &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!(second.files_indexed, 1);
+        assert_eq!(second.files_skipped, 0);
     }
 
     #[test]
