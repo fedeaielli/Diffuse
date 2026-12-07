@@ -118,8 +118,10 @@ export function Settings() {
                     <CardTitle>{active.title}</CardTitle>
                     {active.description && <CardDescription>{active.description}</CardDescription>}
                   </CardHeader>
-                  <CardContent className="p-6">
-                    <div className={ui.narrow ? 'grid grid-cols-1 gap-6' : 'grid grid-cols-2 items-start gap-x-8 gap-y-6'}>
+                  <CardContent className="p-8">
+                    <div className={ui.narrow
+                      ? 'grid grid-cols-1 gap-8'
+                      : 'grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start gap-x-10 gap-y-8'}>
                       {CONTENT[active.id]}
                     </div>
                   </CardContent>
