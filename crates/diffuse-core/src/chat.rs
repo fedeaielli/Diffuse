@@ -608,8 +608,9 @@ pub fn prepare_turn(
         .map(|message| ChatMessage::new(&message.role, message.content))
         .collect();
     // The caller already persisted the current question; the prompt adds it
-    // again under "Question:", so it must not be duplicated as history.
-    if history.last().is_some_and(|message| message.role == "user" && message.content == question) {
+    // again under "Question:", so it must not be duplicated as history. The
+    // stored text has no attachments, the prompt text does.
+    if history.last().is_some_and(|message| message.role == "user" && question.starts_with(&message.content)) {
         history.pop();
     }
     // Regeneration replaces the answer in the DB only after a new one lands;
