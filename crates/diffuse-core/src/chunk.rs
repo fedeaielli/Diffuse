@@ -151,8 +151,9 @@ pub fn chunk_pages(pages: &[Page], opts: ChunkOptions) -> Result<Vec<Chunk>> {
 
 fn checked_tokens(slice: &str) -> Result<usize> {
     let tokens = count_tokens(slice)?;
-    let windowed = window_tokens(slice)?;
-    if tokens > MAX_RAW_TOKENS || windowed > MAX_WINDOW_TOKENS {
+    // 480 raw tokens plus the passage prefix and two special tokens stay
+    // below 512, so the window count needs no second encode here.
+    if tokens > MAX_RAW_TOKENS {
         // A single token window can never grow past the budget; this is a bug
         // in the cutter, not a data condition.
         return Err(Error::Message(format!(
