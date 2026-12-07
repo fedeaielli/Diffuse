@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Slider } from '@/components/ui/slider'
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Badge } from '@/components/ui/badge'
 
 const PROFILES = ['compact', 'standard', 'roomy', 'custom']
@@ -60,7 +61,8 @@ export function RightPanel() {
   }
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-y-auto p-4 text-sm">
+    <ScrollArea className="h-full">
+      <div className="flex flex-col gap-4 p-4 text-sm">
       <section className="space-y-2">
         <h2 className="text-xs font-medium text-muted-foreground">Sources</h2>
         <Sources items={chats.sources} onSelect={preview} />
@@ -142,7 +144,8 @@ export function RightPanel() {
           <Button variant="outline" size="sm" onClick={() => void stopIndex()}>Stop indexing</Button>
         )}
       </section>
-      <Button variant="ghost" size="sm" onClick={() => openSettings('models')}>Open settings</Button>
-    </div>
+        <Button variant="ghost" size="sm" onClick={() => openSettings('models')}>Open settings</Button>
+      </div>
+    </ScrollArea>
   )
 }

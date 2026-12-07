@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Slider } from '@/components/ui/slider'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Field, FieldLabel } from '@/components/ui/field'
+import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area'
 import { ModelsSection } from '@/components/ModelsSection'
 import { IndexingSection } from '@/components/IndexingSection'
 import { LogsSection } from '@/components/LogsSection'
@@ -71,6 +72,9 @@ export function Settings() {
   useStore(ui)
   useStore(settings)
   const active = TABS.find((tab) => tab.id === ui.settingsTab) ?? TABS[0]
+  const triggers = TABS.map((tab) => (
+    <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start">{tab.label}</TabsTrigger>
+  ))
   return (
     <Dialog open={ui.settingsOpen} onOpenChange={(next) => { ui.settingsOpen = next }}>
       <DialogContent className="flex h-[640px] max-h-[85vh] w-[min(920px,95vw)] max-w-none sm:max-w-none! flex-col gap-0 overflow-hidden p-0">
@@ -84,22 +88,31 @@ export function Settings() {
           onValueChange={(value) => { ui.settingsTab = value as SettingsTab }}
           className={ui.narrow ? 'flex min-h-0 flex-1 flex-col gap-0' : 'flex min-h-0 flex-1 flex-row gap-0'}
         >
-          <TabsList variant="line" className={ui.narrow
-            ? 'flex h-auto w-full! shrink-0 flex-row justify-start overflow-x-auto rounded-none border-b p-2'
-            : 'flex h-auto w-48! shrink-0 flex-col justify-start rounded-none border-r p-2'}>
-            {TABS.map((tab) => <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start">{tab.label}</TabsTrigger>)}
-          </TabsList>
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-scroll p-4">
-            <TabsContent value={active.id} className="w-full">
-              <Card className="flex h-full w-full flex-col overflow-hidden">
-                <CardHeader className="shrink-0 border-b">
-                  <CardTitle>{active.title}</CardTitle>
-                  {active.description && <CardDescription>{active.description}</CardDescription>}
-                </CardHeader>
-                <CardContent>{CONTENT[active.id]}</CardContent>
-              </Card>
-            </TabsContent>
-          </div>
+          {ui.narrow ? (
+            <ScrollArea className="w-full! shrink-0">
+              <TabsList variant="line" className="flex h-auto w-max min-w-full flex-row items-center justify-start rounded-none border-b p-2">
+                {triggers}
+              </TabsList>
+              <ScrollBar orientation="horizontal" />
+            </ScrollArea>
+          ) : (
+            <TabsList variant="line" className="flex h-auto w-48! shrink-0 flex-col justify-start rounded-none border-r p-2">
+              {triggers}
+            </TabsList>
+          )}
+          <ScrollArea className="min-h-0 min-w-0 flex-1">
+            <div className="p-4">
+              <TabsContent value={active.id} className="w-full">
+                <Card className="flex h-full w-full flex-col overflow-hidden">
+                  <CardHeader className="shrink-0 border-b">
+                    <CardTitle>{active.title}</CardTitle>
+                    {active.description && <CardDescription>{active.description}</CardDescription>}
+                  </CardHeader>
+                  <CardContent>{CONTENT[active.id]}</CardContent>
+                </Card>
+              </TabsContent>
+            </div>
+          </ScrollArea>
         </Tabs>
       </DialogContent>
     </Dialog>

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { RightPanel } from '@/components/RightPanel'
 
 interface Attachment { path: string; name: string }
@@ -246,7 +247,7 @@ export function Composer({ projectId, suggestions: _suggestions = [] }: {
       <Dialog open={settingsOpen} onOpenChange={setSettingsOpen}>
         <DialogContent className="max-h-[80vh] w-[min(680px,95vw)] overflow-hidden p-0">
           <DialogHeader className="border-b p-4"><DialogTitle>Model settings</DialogTitle></DialogHeader>
-          <div className="max-h-[65vh] overflow-y-auto"><RightPanel /></div>
+          <ScrollArea className="max-h-[65vh]"><RightPanel /></ScrollArea>
         </DialogContent>
       </Dialog>
     </footer>

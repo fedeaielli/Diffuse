@@ -6,6 +6,7 @@ import { settings } from '@/stores/settings'
 import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import { Separator } from '@/components/ui/separator'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ChatsPanel } from '@/components/ChatsPanel'
 
@@ -29,7 +30,7 @@ export function Sidebar() {
         </Button>
       </nav>
       <Separator />
-      <div className="min-h-0 flex-1 overflow-y-auto"><ChatsPanel /></div>
+      <ScrollArea className="min-h-0 flex-1"><ChatsPanel /></ScrollArea>
       <Separator />
       <div className="flex flex-col gap-0.5 p-2">
         <Button size="sm" variant="ghost" className="justify-start" onClick={() => openSettings('account')}>

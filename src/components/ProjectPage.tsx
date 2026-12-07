@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
+import { ScrollArea } from '@/components/ui/scroll-area'
 
 export function ProjectPage({ projectId }: { projectId: number }) {
   useStore(projects)
@@ -21,8 +22,9 @@ export function ProjectPage({ projectId }: { projectId: number }) {
   useEffect(() => { if (!projects.files[projectId]) void loadFiles(projectId) }, [projectId])
 
   return (
-    <section className="h-full overflow-y-auto p-6">
-      <div className="mx-auto max-w-3xl space-y-6">
+    <section className="h-full">
+      <ScrollArea className="h-full">
+      <div className="mx-auto max-w-3xl space-y-6 p-6">
         <header className="space-y-1">
           <h1 className="text-xl font-semibold">{project?.name ?? 'Project'}</h1>
           <p className="truncate text-xs text-muted-foreground" title={project?.path}>{project?.path}</p>
@@ -57,6 +59,7 @@ export function ProjectPage({ projectId }: { projectId: number }) {
           </div>
         </section>
       </div>
+      </ScrollArea>
     </section>
   )
 }
