@@ -100,12 +100,9 @@ fn is_local(url: &str) -> bool {
     is_loopback(url) || is_private_ipv4(host_of(url))
 }
 
-fn provider_settings(state: &AppState, require_model: bool) -> Result<ChatConfig> {
+fn provider_settings(state: &AppState) -> Result<ChatConfig> {
     let config = lock(&state.config)?.clone();
     validate_base_url(&config.provider.base_url, config.provider.allow_private_http)?;
-    if require_model && config.provider.model.trim().is_empty() {
-        return Err("Set a model in Settings → Models first".into());
-    }
     let api_key = match keyring::get_secret(&state.data_dir, KEY_NAME) {
         Ok(secret) => secret,
         // A local endpoint needs no key, so a missing keyring must not block
@@ -202,7 +199,7 @@ pub struct ProviderModels {
 #[tauri::command]
 pub fn provider_models(state: State<'_, Arc<AppState>>) -> Result<ProviderModels> {
     let started = Instant::now();
-    let models = chat::list_models(&provider_settings(&state, false)?).map_err(|e| e.to_string())?;
+    let models = chat::list_models(&provider_settings(&state)?).map_err(|e| e.to_string())?;
     Ok(ProviderModels {
         models,
         ms: started.elapsed().as_millis(),
@@ -458,7 +455,7 @@ fn run_turn(
         cancels.insert(chat_id, cancel.clone());
     }
     let result = (|| -> Result<()> {
-        let mut config = provider_settings(state, false)?;
+        let mut config = provider_settings(state)?;
         let retrieval = lock(&state.config)?.retrieval.clone();
         {
             let mut db = lock(&state.db)?;
