@@ -26,8 +26,12 @@ struct Args {
 
 impl Args {
     fn parse() -> Result<Self, String> {
-        let mut iter = std::env::args().skip(1);
-        let command = iter.next().ok_or("usage: diffuse-cli <index|eval> <dir> --db <path>")?;
+        Self::parse_from(std::env::args().skip(1))
+    }
+
+    fn parse_from<I: IntoIterator<Item = String>>(values: I) -> Result<Self, String> {
+        let mut iter = values.into_iter();
+        let command = iter.next().ok_or("usage: diffuse-cli <index|eval|bench> <dir> --db <path>")?;
         let mut args = Self {
             command,
             dir: None,
@@ -72,8 +76,8 @@ impl Args {
         if args.db.is_none() {
             return Err("missing --db".into());
         }
-        if args.command == "eval" && args.set.is_none() {
-            return Err("eval needs --set <questions.json>".into());
+        if matches!(args.command.as_str(), "eval" | "bench") && args.set.is_none() {
+            return Err(format!("{} needs --set <questions.json>", args.command));
         }
         Ok(args)
     }
@@ -154,7 +158,7 @@ fn run() -> Result<(), String> {
                 println!("chunks: {}", db.chunk_count(project.id).map_err(|e| e.to_string())?);
             }
         }
-        "eval" => {
+        "eval" | "bench" => {
             index_project(
                 &mut db,
                 &project,
@@ -170,7 +174,15 @@ fn run() -> Result<(), String> {
             .map_err(|e| e.to_string())?;
             let report = eval::run(&db, Some(project.id), &golden, args.k, args.mode, Some(embedder))
                 .map_err(|e| e.to_string())?;
-            if args.json {
+            if args.command == "bench" {
+                println!(
+                    "p50 {} ms  p95 {} ms  ({} questions, {} chunks)",
+                    report.p50_ms,
+                    report.p95_ms,
+                    report.total,
+                    db.chunk_count(project.id).map_err(|e| e.to_string())?
+                );
+            } else if args.json {
                 println!("{}", serde_json::to_string(&report).map_err(|e| e.to_string())?);
             } else {
                 let scored = report.total - report.skipped - report.abstain_total;
@@ -226,5 +238,29 @@ fn print_model_progress(done: u64, total: Option<u64>) {
     match total {
         Some(total) => eprintln!("model: {mib}/{} MiB", total / (1024 * 1024)),
         None => eprintln!("model: {mib} MiB"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bench_needs_a_question_set() {
+        let missing = ["bench".into(), "corpus".into(), "--db".into(), "x.db".into()];
+        assert!(Args::parse_from(missing).is_err());
+
+        let args = Args::parse_from([
+            "bench".into(),
+            "corpus".into(),
+            "--db".into(),
+            "x.db".into(),
+            "--set".into(),
+            "q.json".into(),
+            "--fake".into(),
+        ])
+        .unwrap();
+        assert_eq!(args.command, "bench");
+        assert!(args.fake);
     }
 }

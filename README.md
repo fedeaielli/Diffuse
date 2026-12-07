@@ -62,6 +62,8 @@ The CLI is a development tool:
 cargo run -p diffuse-cli -- index <dir> --db /tmp/diffuse.db --fake
 cargo run -p diffuse-cli -- eval <dir> --db /tmp/diffuse.db \
   --set fixtures/eval/questions.json --fake
+cargo run -p diffuse-cli -- bench <dir> --db /tmp/diffuse.db \
+  --set fixtures/eval/questions.json --fake
 ```
 
 ## Docs
