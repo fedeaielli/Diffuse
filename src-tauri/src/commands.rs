@@ -13,7 +13,7 @@ use diffuse_core::keyring;
 use diffuse_core::model::{Chat, NewMessage, StoredMessage};
 use diffuse_core::paths::{checked_file, checked_root, models_dir, resolve_in_root};
 use diffuse_core::walk::WalkOptions;
-use diffuse_core::settings::{write_atomic, AppConfig};
+use diffuse_core::settings::AppConfig;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
