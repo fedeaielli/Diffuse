@@ -70,7 +70,13 @@ pub fn index_project(
         // Hash only when the cheap signature changed: a rescan of an unchanged
         // tree must not read every file.
         if let Some(meta) = db.file_meta(project.id, &candidate.rel)? {
-            if !model_changed && meta.size == candidate.size && meta.mtime == candidate.mtime {
+            // A stored error is not a finished index: try it again even when
+            // the file signature did not change.
+            if !model_changed
+                && meta.status != "error"
+                && meta.size == candidate.size
+                && meta.mtime == candidate.mtime
+            {
                 report.files_skipped += 1;
                 keep.push(candidate.rel.clone());
                 continue;
@@ -307,6 +313,43 @@ mod tests {
         )
         .unwrap();
         assert_eq!(second.files_indexed, 1);
+    }
+
+    #[test]
+    fn a_failed_file_is_retried_on_the_next_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.md"), "text").unwrap();
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root.canonicalize().unwrap(), "demo").unwrap();
+        let embedder = FakeEmbedder::new();
+        let opts = IndexOptions::default();
+        index_project(&mut db, &project, &embedder, &opts, &AtomicBool::new(false), |_| {}).unwrap();
+
+        let meta = db.file_meta(project.id, "a.md").unwrap().unwrap();
+        db.ingest_file(
+            project.id,
+            Ingest {
+                rel_path: "a.md",
+                hash: &meta.hash,
+                size: meta.size,
+                mtime: meta.mtime,
+                kind: FileKind::Markdown,
+                status: FileStatus::Error,
+                error: Some("transient"),
+                chunks: &[],
+                vectors: Vec::new(),
+                model: embedder.model_id(),
+                dim: embedder.dim(),
+            },
+        )
+        .unwrap();
+
+        let second = index_project(&mut db, &project, &embedder, &opts, &AtomicBool::new(false), |_| {}).unwrap();
+        assert_eq!(second.files_indexed, 1);
+        assert_eq!(second.files_skipped, 0);
     }
 
     struct OtherModel(FakeEmbedder);

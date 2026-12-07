@@ -36,6 +36,7 @@ pub struct FileMeta {
     pub hash: String,
     pub size: u64,
     pub mtime: i64,
+    pub status: String,
 }
 
 pub struct Ingest<'a> {
@@ -388,13 +389,14 @@ impl Db {
         Ok(self
             .conn
             .query_row(
-                "SELECT hash, size, mtime FROM files WHERE project_id = ?1 AND rel_path = ?2",
+                "SELECT hash, size, mtime, status FROM files WHERE project_id = ?1 AND rel_path = ?2",
                 params![project_id, rel_path],
                 |row| {
                     Ok(FileMeta {
                         hash: row.get(0)?,
                         size: row.get(1)?,
                         mtime: row.get(2)?,
+                        status: row.get(3)?,
                     })
                 },
             )
