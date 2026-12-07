@@ -89,7 +89,7 @@ export function Settings() {
             : 'flex h-auto w-48! shrink-0 flex-col justify-start rounded-none border-r p-2'}>
             {TABS.map((tab) => <TabsTrigger key={tab.id} value={tab.id} className="shrink-0 justify-start">{tab.label}</TabsTrigger>)}
           </TabsList>
-          <div className="max-h-[70vh] min-w-0 overflow-y-auto p-4">
+          <div className="max-h-[70vh] min-w-0 flex-1 overflow-y-auto p-4">
             <TabsContent value={active.id} className="w-full">
               <Card className="flex w-full flex-col overflow-hidden">
                 <CardHeader className="shrink-0 border-b">

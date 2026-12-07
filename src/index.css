@@ -176,4 +176,7 @@
   [data-slot="slider-thumb"]:active {
     cursor: grabbing;
     }
+  [data-slot="dialog-content"] {
+    animation: none;
+    }
 }
