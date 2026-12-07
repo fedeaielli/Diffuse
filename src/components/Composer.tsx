@@ -138,7 +138,7 @@ export function Composer({ projectId, suggestions: _suggestions = [] }: {
   const matches = mention()
 
   return (
-    <footer className="bg-background px-4 py-3">
+    <footer className="bg-background px-6 py-3">
       <div className="mx-auto w-full max-w-3xl space-y-2">
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-1">

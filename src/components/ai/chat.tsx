@@ -13,7 +13,7 @@ export function Chat({ children }: { children: ReactNode }) {
     <MessageScrollerProvider autoScroll>
       <MessageScroller>
         <MessageScrollerViewport>
-          <MessageScrollerContent className="gap-6 p-4">{children}</MessageScrollerContent>
+          <MessageScrollerContent className="gap-6 px-6 py-4">{children}</MessageScrollerContent>
         </MessageScrollerViewport>
         <MessageScrollerButton />
       </MessageScroller>
