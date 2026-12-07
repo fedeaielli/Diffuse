@@ -14,7 +14,6 @@ const PASSAGE_PREFIX: &str = "passage: ";
 /// A chunk never exceeds this many raw tokens; with the e5 prefix and the two
 /// special tokens it stays inside the model's 512.
 pub const MAX_RAW_TOKENS: usize = 480;
-const MAX_WINDOW_TOKENS: usize = 512;
 
 static TOKENIZER: OnceLock<Tokenizer> = OnceLock::new();
 
@@ -234,7 +233,7 @@ mod tests {
             let raw = count_tokens(&chunk.text).unwrap();
             let windowed = window_tokens(&chunk.text).unwrap();
             assert!(raw <= MAX_RAW_TOKENS, "raw {raw}");
-            assert!(windowed <= MAX_WINDOW_TOKENS, "windowed {windowed}");
+            assert!(windowed <= 512, "windowed {windowed}");
             assert_eq!(chunk.tokens as usize, raw);
         }
     }
@@ -245,7 +244,7 @@ mod tests {
         let chunks = chunk_text(&text, ChunkOptions::default()).unwrap();
         assert!(chunks.len() > 1);
         for chunk in &chunks {
-            assert!(window_tokens(&chunk.text).unwrap() <= MAX_WINDOW_TOKENS);
+            assert!(window_tokens(&chunk.text).unwrap() <= 512);
         }
     }
 
