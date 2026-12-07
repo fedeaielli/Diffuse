@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::chunk::count_tokens;
+use crate::chunk::{count_tokens, tokenizer};
 use crate::db::Db;
 use crate::embed::Embedder;
 use crate::error::{Error, Result};
@@ -519,6 +519,22 @@ fn infer_citations(answer: &str, sources: &[Source]) -> Vec<Citation> {
     found
 }
 
+/// Retrieval sees the previous user turn so follow-ups resolve "it". Only the
+/// search string changes; the prompt still sends the question alone.
+fn retrieval_text(question: &str, history: &[ChatMessage]) -> Result<String> {
+    let Some(previous) = history.iter().rev().find(|message| message.role == "user") else {
+        return Ok(question.to_string());
+    };
+    let joined = format!("{}\n{}", previous.content, question);
+    let encoding = tokenizer()
+        .encode(joined.as_str(), false)
+        .map_err(|e| Error::Tokenizer(e.to_string()))?;
+    match encoding.get_offsets().get(300) {
+        Some(offset) => Ok(joined[..offset.0].to_string()),
+        None => Ok(joined),
+    }
+}
+
 /// What the caller sees while one turn runs. `Done` always arrives last and
 /// carries the persisted message, so the UI never has to re-read the DB.
 #[derive(Debug, Clone, Serialize)]
@@ -620,10 +636,11 @@ pub fn prepare_turn(
         history.pop();
     }
     // None means a global chat: search every project. Some(id) stays scoped.
+    let retrieval_question = retrieval_text(question, &history)?;
     let hits = retrieve::search(
         db,
         chat.project_id,
-        question,
+        &retrieval_question,
         SearchOptions {
             mode,
             top_k: budget.top_k,
@@ -1191,6 +1208,20 @@ mod tests {
         assert_eq!(sources.len(), 1);
         assert!(kept.len() <= 4);
         assert!(used <= 1024 - 64);
+    }
+
+    #[test]
+    fn retrieval_keeps_the_previous_turn_within_the_token_cap() {
+        let previous = "Tell me about the deploy budget";
+        let question = "What does it check?";
+        let text = retrieval_text(question, &[ChatMessage::new("user", previous)]).unwrap();
+        assert!(text.contains(previous));
+        assert!(text.ends_with(question));
+        assert!(count_tokens(&text).unwrap() <= 300);
+
+        let long = "word ".repeat(400);
+        let text = retrieval_text(question, &[ChatMessage::new("user", &long)]).unwrap();
+        assert!(count_tokens(&text).unwrap() <= 300);
     }
 
     #[test]
