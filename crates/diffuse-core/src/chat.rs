@@ -1229,6 +1229,39 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_contains_the_question_only_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, chat) = seeded(dir.path());
+        let plain = "Explain the deploy check";
+        db.add_message(
+            chat.id,
+            NewMessage {
+                role: "user".into(),
+                content: plain.into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let augmented = format!("{plain}\n\nFrom check.md:\nline one");
+
+        let turn = prepare_turn(
+            &db,
+            None,
+            chat.id,
+            &augmented,
+            &Retrieval::default(),
+            false,
+            true,
+        )
+        .unwrap();
+        assert!(turn.history.iter().all(|message| message.content != plain));
+
+        let messages = prompt_messages(&turn.history, &augmented, &turn.sources, true);
+        let user = messages.last().unwrap()["content"].as_str().unwrap();
+        assert_eq!(user.matches(plain).count(), 1);
+    }
+
+    #[test]
     fn retrieval_keeps_the_previous_turn_within_the_token_cap() {
         let previous = "Tell me about the deploy budget";
         let question = "What does it check?";
