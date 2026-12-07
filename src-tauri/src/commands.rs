@@ -1025,7 +1025,7 @@ fn sensitive_key(key: &str) -> bool {
         key.trim_matches(|c: char| !c.is_alphanumeric() && c != '_')
             .to_ascii_lowercase()
             .as_str(),
-        "api_key" | "token" | "secret" | "password"
+        "api_key" | "apikey" | "key" | "token" | "secret" | "password"
     )
 }
 
@@ -1195,6 +1195,7 @@ mod tests {
         let out = redact_log(line);
         assert!(!out.contains("abc123"));
         assert!(!out.contains("xyz"));
+        assert!(!redact_log("provider 401: ?key=abc123").contains("abc123"));
     }
 
     #[test]
