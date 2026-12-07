@@ -10,7 +10,7 @@ pub fn parse_text(path: &Path) -> Result<Option<RawDocument>> {
 }
 
 pub fn parse_bytes(bytes: &[u8]) -> Result<Option<RawDocument>> {
-    if bytes.iter().take(8192).any(|b| *b == 0) {
+    if bytes.contains(&0) {
         return Ok(None);
     }
     let text = String::from_utf8_lossy(bytes).into_owned();
@@ -23,6 +23,16 @@ pub fn parse_bytes(bytes: &[u8]) -> Result<Option<RawDocument>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_binary_after_the_first_chunk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("late-binary.txt");
+        let mut bytes = vec![b'a'; 10_000];
+        bytes.push(0);
+        std::fs::write(&path, bytes).unwrap();
+        assert!(parse_text(&path).unwrap().is_none());
+    }
 
     #[test]
     fn reads_utf8_lossy_and_rejects_binary() {
