@@ -20,6 +20,7 @@ import '@xyflow/react/dist/style.css'
 import { cn } from 'cn'
 import { useStore } from '@/stores/reactive'
 import { openFilePreview, ui } from '@/stores/ui'
+import { graphHash, graphPalette } from '@/lib/utils/graph-colors'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
@@ -31,7 +32,9 @@ interface NodeData extends Record<string, unknown> {
   relPath: string
   projectId: number
   degree: number
+  color: string
   highlighted: boolean
+  near: boolean
   dimmed: boolean
 }
 type GraphNode = Node<NodeData>
@@ -61,6 +64,7 @@ const centeredHandle: CSSProperties = {
 function graphNodes(
   simNodes: LayoutNode[],
   projectId: number,
+  colors: Map<string, string>,
   hovered: string | null,
   neighbors: Set<string>,
 ): GraphNode[] {
@@ -72,7 +76,9 @@ function graphNodes(
       relPath: node.relPath,
       projectId,
       degree: node.degree,
+      color: colors.get(node.relPath) ?? 'var(--muted-foreground)',
       highlighted: node.id === hovered,
+      near: hovered !== null && node.id !== hovered && neighbors.has(node.id),
       dimmed: hovered !== null && !neighbors.has(node.id),
     },
   }))
@@ -98,7 +104,8 @@ function buildLayout(graph: ProjectGraphData, projectId: number): ProjectLayout 
     // instead of letting long link chains stretch it into a column.
     .force('radial', forceRadial<LayoutNode>(0, 0, 0).strength(0.05))
     .force('collide', forceCollide<LayoutNode>().radius((node) => 28 + Math.sqrt(node.degree) * 3))
-    .alphaDecay(0.04)
+    .alphaDecay(0.03)
+    .velocityDecay(0.35)
     .stop()
   // Live ticking repaints every frame; on very large vaults the static
   // precompute is cheaper.
@@ -106,17 +113,21 @@ function buildLayout(graph: ProjectGraphData, projectId: number): ProjectLayout 
   const live = graph.nodes.length <= 400 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   // Pre-settle just enough for fitView; the rest runs in ProjectGraphButton
   // so the graph visibly finds its shape on open.
-  for (let tick = 0; tick < (live ? 25 : 300); tick++) sim.tick()
+  for (let tick = 0; tick < (live ? 60 : 300); tick++) sim.tick()
   if (live) {
-    // Push the settled layout outwards, then let the simulation pull it back:
-    // a visible, physics-driven settle instead of a frozen graph.
+    // Nudge every node a different way, then let the simulation pull it back:
+    // a soft, organic settle instead of a uniform scale pulse.
     for (const node of simNodes) {
-      node.x = (node.x ?? 0) * 1.25
-      node.y = (node.y ?? 0) * 1.25
+      const seed = graphHash(node.id)
+      const angle = ((seed % 360) * Math.PI) / 180
+      const distance = 12 + (seed % 17)
+      node.x = (node.x ?? 0) + Math.cos(angle) * distance
+      node.y = (node.y ?? 0) + Math.sin(angle) * distance
     }
-    sim.alpha(0.8)
+    sim.alpha(0.3)
   }
-  return { sim, nodes: graphNodes(simNodes, projectId, null, new Set()), live }
+  const colors = graphPalette(graph.nodes.map((file) => file.relPath))
+  return { sim, nodes: graphNodes(simNodes, projectId, colors, null, new Set()), live }
 }
 
 function pointerOf(event: MouseEvent | TouchEvent) {
@@ -137,23 +148,26 @@ function FileNode({ data }: NodeProps<GraphNode>) {
   const name = file.relPath.split('/').at(-1) ?? file.relPath
   const label = name.replace(/\.(md|markdown)$/i, '')
   return (
-    <div className="relative motion-safe:transition-opacity motion-safe:duration-150" style={{ width: size, height: size, opacity: file.dimmed ? 0.15 : 1 }}>
+    <div className="relative motion-safe:transition-opacity motion-safe:duration-150" style={{ width: size, height: size, opacity: file.dimmed ? 0.12 : 1 }}>
       <Handle type="target" position={Position.Left} style={centeredHandle} />
       <Handle type="source" position={Position.Right} style={centeredHandle} />
       <button
         type="button"
         aria-label={`Open ${file.relPath}`}
         title={file.relPath}
-        className="block size-full rounded-full border motion-safe:transition-colors motion-safe:duration-150"
+        className={cn(
+          'block size-full cursor-grab rounded-full border motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out active:cursor-grabbing',
+          file.highlighted ? 'scale-125' : file.near && 'scale-105',
+        )}
         style={{
-          backgroundColor: file.highlighted ? 'var(--foreground)' : 'var(--muted-foreground)',
+          backgroundColor: file.color,
           borderColor: 'var(--background)',
         }}
         onClick={() => openFilePreview(file.projectId, file.relPath)}
       />
       <span
         className={cn(
-          'absolute top-1/2 left-full ml-1.5 -translate-y-1/2 whitespace-nowrap text-[11px] leading-none motion-safe:transition-opacity motion-safe:duration-150',
+          'pointer-events-none absolute top-1/2 left-full ml-1.5 -translate-y-1/2 whitespace-nowrap text-[11px] leading-none motion-safe:transition-opacity motion-safe:duration-150',
           file.highlighted ? 'text-foreground' : 'text-muted-foreground',
         )}
         style={{ opacity: labelOpacity }}
@@ -192,7 +206,6 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
   const [nodes, setNodes, onNodesChange] = useNodesState<GraphNode>([])
   const layout = useMemo(() => (graph ? buildLayout(graph, projectId) : null), [graph, projectId])
   const flowRef = useRef<ReactFlowInstance<GraphNode, Edge> | null>(null)
-  const fitOnEndRef = useRef(false)
   const dragRef = useRef<{ id: string; x: number; y: number; px: number; py: number } | null>(null)
   useEffect(() => { if (layout) setNodes(layout.nodes) }, [layout, setNodes])
 
@@ -216,6 +229,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
       data: {
         ...node.data,
         highlighted: node.id === hovered,
+        near: hovered !== null && node.id !== hovered && neighbors.has(node.id),
         dimmed: hovered !== null && !neighbors.has(node.id),
       },
     })))
@@ -237,25 +251,16 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
         data: {
           ...node.data,
           highlighted: node.id === active,
+          near: active !== null && node.id !== active && near.has(node.id),
           dimmed: active !== null && !near.has(node.id),
         },
       }
     }))
-    // The camera is fitted on the expanded layout, so refit once when the
-    // graph has settled. A later drag re-heats the sim but must not move it.
-    const onEnd = () => {
-      if (!fitOnEndRef.current) return
-      fitOnEndRef.current = false
-      void flowRef.current?.fitView({ padding: 0.25, duration: 300 })
-    }
-    fitOnEndRef.current = true
     sim.on('tick', onTick)
-    sim.on('end', onEnd)
     sim.restart()
     return () => {
       sim.stop()
       sim.on('tick', null)
-      sim.on('end', null)
     }
   }, [open, layout, setNodes])
 
@@ -268,10 +273,10 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
       target: link.target,
       type: 'straight',
       style: {
-        stroke: active ? 'var(--foreground)' : 'var(--muted-foreground)',
+        stroke: active ? 'var(--primary)' : 'var(--muted-foreground)',
         strokeWidth: active ? 1.5 : 1,
-        opacity: faded ? 0.12 : active ? 0.85 : 0.35,
-        transition: 'opacity 150ms, stroke 150ms, stroke-width 150ms',
+        opacity: faded ? 0.12 : active ? 0.9 : 0.35,
+        transition: 'opacity 180ms ease, stroke 180ms ease, stroke-width 180ms ease',
       },
     }
   }), [graph, hovered])
@@ -287,7 +292,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     dragRef.current = { id: node.id, x, y, px: point.x, py: point.y }
     target.fx = x
     target.fy = y
-    sim.alpha(0.3).alphaTarget(0.3).restart()
+    sim.alpha(0.2).alphaTarget(0.15).restart()
   }
 
   // Drive the simulation from the pointer, not from node.position: the
