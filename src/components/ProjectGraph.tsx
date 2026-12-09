@@ -1,4 +1,4 @@
-import { type CSSProperties, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Maximize2Icon, Minimize2Icon, NetworkIcon } from 'lucide-react'
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceRadial, forceSimulation, type Simulation, type SimulationNodeDatum } from 'd3-force'
@@ -11,7 +11,7 @@ import {
   useNodesState,
   useViewportStore,
   type Edge,
-  type Node,
+  type Node as FlowNode,
   type NodeProps,
   type NodeTypes,
   type ReactFlowInstance,
@@ -38,7 +38,7 @@ interface NodeData extends Record<string, unknown> {
   near: boolean
   dimmed: boolean
 }
-type GraphNode = Node<NodeData>
+type GraphNode = FlowNode<NodeData>
 type LayoutNode = SimulationNodeDatum & { id: string; relPath: string; degree: number }
 interface LayoutLink { source: string; target: string }
 interface ProjectLayout {
@@ -108,7 +108,8 @@ function buildLayout(graph: ProjectGraphData, projectId: number, links: DedupedL
     // instead of letting long link chains stretch it into a column.
     .force('radial', forceRadial<LayoutNode>(0, 0, 0).strength(0.05))
     .force('collide', forceCollide<LayoutNode>().radius((node) => 28 + Math.sqrt(node.degree) * 3))
-    .alphaDecay(0.03)
+    // Entrance settle lasts ~1.5s at 60fps; the graph is interactive meanwhile.
+    .alphaDecay(0.06)
     .velocityDecay(0.35)
     .stop()
   // Live ticking repaints every frame; on very large vaults the static
@@ -152,7 +153,7 @@ function FileNode({ data }: NodeProps<GraphNode>) {
   const name = file.relPath.split('/').at(-1) ?? file.relPath
   const label = name.replace(/\.(md|markdown)$/i, '')
   return (
-    <div className="relative motion-safe:transition-opacity motion-safe:duration-150" style={{ width: size, height: size, opacity: file.dimmed ? 0.12 : 1 }}>
+    <div className="relative motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out" style={{ width: size, height: size, opacity: file.dimmed ? 0.12 : 1 }}>
       <Handle type="target" position={Position.Left} style={centeredHandle} />
       <Handle type="source" position={Position.Right} style={centeredHandle} />
       <button
@@ -160,7 +161,7 @@ function FileNode({ data }: NodeProps<GraphNode>) {
         aria-label={`Open ${file.relPath}`}
         title={file.relPath}
         className={cn(
-          'block size-full cursor-grab rounded-full border motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out active:cursor-grabbing',
+          'block size-full cursor-grab rounded-full border motion-safe:transition-transform motion-safe:duration-150 motion-safe:ease-out active:cursor-grabbing',
           file.highlighted ? 'scale-125' : file.near && 'scale-105',
         )}
         style={{
@@ -169,9 +170,10 @@ function FileNode({ data }: NodeProps<GraphNode>) {
         }}
         onClick={() => openFilePreview(file.projectId, file.relPath)}
       />
+      {/* Explicit properties only: transitioning transform would lag the counter-scale while zooming. */}
       <span
         className={cn(
-          'pointer-events-none absolute top-1/2 left-full whitespace-nowrap text-[11px] leading-none motion-safe:transition-opacity motion-safe:duration-150',
+          'pointer-events-none absolute top-1/2 left-full whitespace-nowrap text-[11px] leading-none motion-safe:transition-[opacity,color] motion-safe:duration-150 motion-safe:ease-out',
           file.highlighted ? 'text-foreground' : 'text-muted-foreground',
         )}
         // Counter-scale like Obsidian's canvas labels: the text keeps its
@@ -196,6 +198,8 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
   const [open, setOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
+  const [hoveredLink, setHoveredLink] = useState<string | null>(null)
+  const [focusedLink, setFocusedLink] = useState<string | null>(null)
   const [selectedLink, setSelectedLink] = useState<string | null>(null)
   const [graph, setGraph] = useState<ProjectGraphData | null>(null)
   const [error, setError] = useState('')
@@ -209,6 +213,8 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     setGraph(null)
     setError('')
     setHovered(null)
+    setHoveredLink(null)
+    setFocusedLink(null)
     setSelectedLink(null)
     void invoke<ProjectGraphData>('project_graph', { projectId })
       .then((result) => { if (active) setGraph(result) })
@@ -281,10 +287,12 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
   const edges = useMemo<Edge[]>(() => links.map((link, index) => {
     const id = `link-${index}`
     const isSelected = selectedLink === id
+    const isHovered = hoveredLink === id
+    const isFocused = focusedLink === id
     const active = hovered !== null && (link.source === hovered || link.target === hovered)
-    // A selected link stays visible while a node hover dims the rest.
-    const faded = hovered !== null && !active && !isSelected
-    const strong = active || isSelected
+    // Hovered, focused and selected links stay visible while a node hover dims the rest.
+    const faded = hovered !== null && !active && !isHovered && !isFocused && !isSelected
+    const strong = active || isHovered || isFocused || isSelected
     return {
       id,
       source: link.source,
@@ -293,14 +301,14 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
       selected: isSelected,
       style: {
         stroke: strong ? 'var(--primary)' : 'var(--muted-foreground)',
-        strokeWidth: isSelected ? 2 : active ? 1.5 : 1,
+        strokeWidth: isSelected ? 2 : strong ? 1.5 : 1,
         opacity: faded ? 0.12 : strong ? 0.9 : 0.35,
         // Keep the hairline 1px at every zoom instead of thinning to subpixels.
         vectorEffect: 'non-scaling-stroke',
-        transition: 'opacity 180ms ease, stroke 180ms ease, stroke-width 180ms ease',
+        transition: 'opacity 150ms ease-out, stroke 150ms ease-out, stroke-width 150ms ease-out',
       },
     }
-  }), [links, hovered, selectedLink])
+  }), [links, hovered, hoveredLink, focusedLink, selectedLink])
 
   const startDrag = (event: MouseEvent | TouchEvent, node: GraphNode) => {
     if (!layout?.live) return
@@ -353,6 +361,15 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     setSelectedLink(id)
   }
 
+  // Inline edge styles win over React Flow's :focus rule, so mirror focus in
+  // state to keep keyboard focus visible.
+  const onGraphFocus = (event: FocusEvent<HTMLDivElement>) => {
+    setFocusedLink((event.target as Element).closest('.react-flow__edge')?.getAttribute('data-id') ?? null)
+  }
+  const onGraphBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedLink(null)
+  }
+
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}><NetworkIcon /> Link graph</Button>
@@ -395,11 +412,13 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
                   <div
                     className={cn('relative rounded-md border', expanded ? 'min-h-0 flex-1' : 'h-[60vh]')}
                     onKeyDown={onGraphKeyDown}
+                    onFocusCapture={onGraphFocus}
+                    onBlurCapture={onGraphBlur}
                   >
                     {selected && (
                       <div
                         role="status"
-                        className="pointer-events-none absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-md border bg-card/90 px-2 py-1 text-xs text-card-foreground shadow-sm"
+                        className="pointer-events-none absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-md border bg-card/90 px-2 py-1 text-xs text-card-foreground shadow-sm motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-100"
                       >
                         {selected.source} <span className="text-muted-foreground">{selected.mutual ? '↔' : '→'}</span> {selected.target}
                       </div>
@@ -409,6 +428,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
                     ) : (
                       <ReactFlow
                         key={expanded ? 'fullscreen' : 'windowed'}
+                        className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
                         nodes={nodes}
                         edges={edges}
                         nodeTypes={nodeTypes}
@@ -419,6 +439,8 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
                         onNodeDragStart={startDrag}
                         onNodeDrag={dragNode}
                         onNodeDragStop={(_, node) => endDrag(node)}
+                        onEdgeMouseEnter={(_, edge) => setHoveredLink(edge.id)}
+                        onEdgeMouseLeave={() => setHoveredLink(null)}
                         onEdgeClick={(_, edge) => setSelectedLink(edge.id)}
                         onPaneClick={() => setSelectedLink(null)}
                         fitView
