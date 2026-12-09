@@ -153,7 +153,7 @@ function FileNode({ data }: NodeProps<GraphNode>) {
   const name = file.relPath.split('/').at(-1) ?? file.relPath
   const label = name.replace(/\.(md|markdown)$/i, '')
   return (
-    <div className="relative motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out" style={{ width: size, height: size, opacity: file.dimmed ? 0.12 : 1 }}>
+    <div className="relative motion-safe:transition-opacity motion-safe:duration-150 motion-safe:ease-out" style={{ width: size, height: size, opacity: file.dimmed ? 0.3 : 1 }}>
       <Handle type="target" position={Position.Left} style={centeredHandle} />
       <Handle type="source" position={Position.Right} style={centeredHandle} />
       <button
@@ -302,7 +302,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
       style: {
         stroke: strong ? 'var(--primary)' : 'var(--muted-foreground)',
         strokeWidth: isSelected ? 2 : strong ? 1.5 : 1,
-        opacity: faded ? 0.12 : strong ? 0.9 : 0.35,
+        opacity: faded ? 0.2 : strong ? 0.9 : 0.35,
         // Keep the hairline 1px at every zoom instead of thinning to subpixels.
         vectorEffect: 'non-scaling-stroke',
         transition: 'opacity 150ms ease-out, stroke 150ms ease-out, stroke-width 150ms ease-out',
@@ -347,6 +347,8 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     }
     dragRef.current = null
     layout.sim.alphaTarget(0)
+    // Drop the hover focus so the settle is not left dimmed.
+    setHovered(null)
   }
 
   const selected = selectedLink === null ? undefined : links.find((_, index) => `link-${index}` === selectedLink)
@@ -375,6 +377,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}><NetworkIcon /> Link graph</Button>
       <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setFullscreen(false) }}>
         <DialogContent
+          blurred={false}
           className={cn(
             'max-w-5xl sm:max-w-5xl',
             expanded && 'flex h-[calc(100dvh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col sm:max-w-none',
