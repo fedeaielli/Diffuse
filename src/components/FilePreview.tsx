@@ -29,7 +29,7 @@ export function FilePreview() {
 
   return (
     <Dialog open={target !== null} onOpenChange={(next) => { if (!next) closeFilePreview() }}>
-      <DialogContent className="max-w-3xl">
+      <DialogContent className="max-w-3xl" blurred={false}>
         <DialogHeader><DialogTitle className="truncate">{target?.relPath ?? 'Preview'}</DialogTitle></DialogHeader>
         <ScrollArea className="h-[60vh]">
           {error ? <p className="text-sm text-destructive">{error}</p>
