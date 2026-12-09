@@ -170,19 +170,20 @@ function FileNode({ data }: NodeProps<GraphNode>) {
         }}
         onClick={() => openFilePreview(file.projectId, file.relPath)}
       />
-      {/* Explicit properties only: transitioning transform would lag the counter-scale while zooming. */}
+      {/* Explicit properties only: transitioning font-size would lag the label while zooming. */}
       <span
         className={cn(
-          'pointer-events-none absolute top-1/2 left-full whitespace-nowrap text-[11px] leading-none motion-safe:transition-[opacity,color] motion-safe:duration-150 motion-safe:ease-out',
+          'pointer-events-none absolute top-1/2 left-full whitespace-nowrap leading-none motion-safe:transition-[opacity,color] motion-safe:duration-150 motion-safe:ease-out',
           file.highlighted ? 'text-foreground' : 'text-muted-foreground',
         )}
-        // Counter-scale like Obsidian's canvas labels: the text keeps its
-        // 11px screen size instead of being rasterised at zoom * 11px.
+        // Like Obsidian's canvas labels, the text keeps its 11px screen size.
+        // Font size instead of a scale(1/zoom) transform: WebKitGTK blurs text
+        // rasterised at 11px and then scaled by the viewport.
         style={{
           opacity: labelOpacity,
           marginLeft: 6 / zoom,
-          transform: `translateY(-50%) scale(${1 / zoom})`,
-          transformOrigin: 'left center',
+          fontSize: 11 / zoom,
+          transform: 'translateY(-50%)',
         }}
       >
         {label}
