@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react'
+import { type CSSProperties, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Maximize2Icon, Minimize2Icon, NetworkIcon } from 'lucide-react'
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceRadial, forceSimulation, type Simulation, type SimulationNodeDatum } from 'd3-force'
@@ -21,6 +21,7 @@ import { cn } from 'cn'
 import { useStore } from '@/stores/reactive'
 import { openFilePreview, ui } from '@/stores/ui'
 import { graphHash, graphPalette } from '@/lib/utils/graph-colors'
+import { dedupeLinks, type GraphLink as DedupedLink } from '@/lib/utils/graph-links'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
@@ -71,7 +72,8 @@ function graphNodes(
   return simNodes.map((node) => ({
     id: node.id,
     type: 'file',
-    position: { x: node.x ?? 0, y: node.y ?? 0 },
+    // Integer coordinates keep the DOM on pixel boundaries while it moves.
+    position: { x: Math.round(node.x ?? 0), y: Math.round(node.y ?? 0) },
     data: {
       relPath: node.relPath,
       projectId,
@@ -84,9 +86,9 @@ function graphNodes(
   }))
 }
 
-function buildLayout(graph: ProjectGraphData, projectId: number): ProjectLayout {
+function buildLayout(graph: ProjectGraphData, projectId: number, links: DedupedLink[]): ProjectLayout {
   const degree = new Map<string, number>()
-  for (const link of graph.edges) {
+  for (const link of links) {
     degree.set(link.source, (degree.get(link.source) ?? 0) + 1)
     degree.set(link.target, (degree.get(link.target) ?? 0) + 1)
   }
@@ -95,7 +97,9 @@ function buildLayout(graph: ProjectGraphData, projectId: number): ProjectLayout 
     relPath: file.relPath,
     degree: degree.get(file.relPath) ?? 0,
   }))
-  const simLinks: LayoutLink[] = graph.edges.map((link) => ({ source: link.source, target: link.target }))
+  // d3-force swaps source/target for node objects, so the simulation gets
+  // copies; the link objects used for rendering stay strings.
+  const simLinks: LayoutLink[] = links.map((link) => ({ source: link.source, target: link.target }))
   const sim = forceSimulation<LayoutNode>(simNodes)
     .force('link', forceLink<LayoutNode, LayoutLink>(simLinks).id((node) => node.id).distance(100).strength(0.4))
     .force('charge', forceManyBody<LayoutNode>().strength(-300))
@@ -111,9 +115,9 @@ function buildLayout(graph: ProjectGraphData, projectId: number): ProjectLayout 
   // precompute is cheaper.
   // shortcut: no live sim above 400 nodes, revisit if huge graphs need motion.
   const live = graph.nodes.length <= 400 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  // Pre-settle just enough for fitView; the rest runs in ProjectGraphButton
-  // so the graph visibly finds its shape on open.
-  for (let tick = 0; tick < (live ? 60 : 300); tick++) sim.tick()
+  // Settle fully before fitView: the camera frames the shape the entrance
+  // jitter settles back into, so no late refit is needed.
+  for (let tick = 0; tick < 300; tick++) sim.tick()
   if (live) {
     // Nudge every node a different way, then let the simulation pull it back:
     // a soft, organic settle instead of a uniform scale pulse.
@@ -144,7 +148,7 @@ function FileNode({ data }: NodeProps<GraphNode>) {
   // Like Obsidian's text fade threshold: labels drop out when zoomed out
   // instead of piling on top of each other.
   const labelOpacity = Math.min(1, Math.max(0, (zoom - 0.35) / 0.35))
-  const size = 6 + Math.min(14, Math.sqrt(file.degree) * 3.5)
+  const size = 2 * Math.round((6 + Math.min(14, Math.sqrt(file.degree) * 3.5)) / 2)
   const name = file.relPath.split('/').at(-1) ?? file.relPath
   const label = name.replace(/\.(md|markdown)$/i, '')
   return (
@@ -167,10 +171,17 @@ function FileNode({ data }: NodeProps<GraphNode>) {
       />
       <span
         className={cn(
-          'pointer-events-none absolute top-1/2 left-full ml-1.5 -translate-y-1/2 whitespace-nowrap text-[11px] leading-none motion-safe:transition-opacity motion-safe:duration-150',
+          'pointer-events-none absolute top-1/2 left-full whitespace-nowrap text-[11px] leading-none motion-safe:transition-opacity motion-safe:duration-150',
           file.highlighted ? 'text-foreground' : 'text-muted-foreground',
         )}
-        style={{ opacity: labelOpacity }}
+        // Counter-scale like Obsidian's canvas labels: the text keeps its
+        // 11px screen size instead of being rasterised at zoom * 11px.
+        style={{
+          opacity: labelOpacity,
+          marginLeft: 6 / zoom,
+          transform: `translateY(-50%) scale(${1 / zoom})`,
+          transformOrigin: 'left center',
+        }}
       >
         {label}
       </span>
@@ -185,6 +196,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
   const [open, setOpen] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
+  const [selectedLink, setSelectedLink] = useState<string | null>(null)
   const [graph, setGraph] = useState<ProjectGraphData | null>(null)
   const [error, setError] = useState('')
   // A narrow window keeps the link list, so fullscreen would only show it
@@ -197,6 +209,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     setGraph(null)
     setError('')
     setHovered(null)
+    setSelectedLink(null)
     void invoke<ProjectGraphData>('project_graph', { projectId })
       .then((result) => { if (active) setGraph(result) })
       .catch((cause) => { if (active) setError(String(cause)) })
@@ -204,7 +217,8 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
   }, [open, projectId])
 
   const [nodes, setNodes, onNodesChange] = useNodesState<GraphNode>([])
-  const layout = useMemo(() => (graph ? buildLayout(graph, projectId) : null), [graph, projectId])
+  const links = useMemo(() => dedupeLinks(graph?.edges ?? []), [graph])
+  const layout = useMemo(() => (graph ? buildLayout(graph, projectId, links) : null), [graph, links, projectId])
   const flowRef = useRef<ReactFlowInstance<GraphNode, Edge> | null>(null)
   const dragRef = useRef<{ id: string; x: number; y: number; px: number; py: number } | null>(null)
   useEffect(() => { if (layout) setNodes(layout.nodes) }, [layout, setNodes])
@@ -213,14 +227,14 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
 
   const neighbors = useMemo(() => {
     const found = new Set<string>()
-    if (!hovered || !graph) return found
+    if (!hovered) return found
     found.add(hovered)
-    for (const link of graph.edges) {
+    for (const link of links) {
       if (link.source === hovered) found.add(link.target)
       if (link.target === hovered) found.add(link.source)
     }
     return found
-  }, [hovered, graph])
+  }, [hovered, links])
 
   useEffect(() => {
     hoverRef.current = { hovered, neighbors }
@@ -247,7 +261,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
       const { hovered: active, neighbors: near } = hoverRef.current
       return {
         ...node,
-        position: { x: simNode.x ?? 0, y: simNode.y ?? 0 },
+        position: { x: Math.round(simNode.x ?? 0), y: Math.round(simNode.y ?? 0) },
         data: {
           ...node.data,
           highlighted: node.id === active,
@@ -264,22 +278,29 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     }
   }, [open, layout, setNodes])
 
-  const edges = useMemo<Edge[]>(() => (graph?.edges ?? []).map((link, index) => {
+  const edges = useMemo<Edge[]>(() => links.map((link, index) => {
+    const id = `link-${index}`
+    const isSelected = selectedLink === id
     const active = hovered !== null && (link.source === hovered || link.target === hovered)
-    const faded = hovered !== null && !active
+    // A selected link stays visible while a node hover dims the rest.
+    const faded = hovered !== null && !active && !isSelected
+    const strong = active || isSelected
     return {
-      id: `link-${index}`,
+      id,
       source: link.source,
       target: link.target,
       type: 'straight',
+      selected: isSelected,
       style: {
-        stroke: active ? 'var(--primary)' : 'var(--muted-foreground)',
-        strokeWidth: active ? 1.5 : 1,
-        opacity: faded ? 0.12 : active ? 0.9 : 0.35,
+        stroke: strong ? 'var(--primary)' : 'var(--muted-foreground)',
+        strokeWidth: isSelected ? 2 : active ? 1.5 : 1,
+        opacity: faded ? 0.12 : strong ? 0.9 : 0.35,
+        // Keep the hairline 1px at every zoom instead of thinning to subpixels.
+        vectorEffect: 'non-scaling-stroke',
         transition: 'opacity 180ms ease, stroke 180ms ease, stroke-width 180ms ease',
       },
     }
-  }), [graph, hovered])
+  }), [links, hovered, selectedLink])
 
   const startDrag = (event: MouseEvent | TouchEvent, node: GraphNode) => {
     if (!layout?.live) return
@@ -320,6 +341,18 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
     layout.sim.alphaTarget(0)
   }
 
+  const selected = selectedLink === null ? undefined : links.find((_, index) => `link-${index}` === selectedLink)
+
+  // Edges are focusable; React Flow's own Enter handling only talks to its
+  // internal store, so pick the focused edge up here.
+  const onGraphKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    const id = (event.target as Element).closest('.react-flow__edge')?.getAttribute('data-id')
+    if (!id) return
+    event.preventDefault()
+    setSelectedLink(id)
+  }
+
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}><NetworkIcon /> Link graph</Button>
@@ -332,7 +365,7 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
         >
           <DialogHeader className="flex-row items-center justify-between gap-2 pr-12">
             <DialogTitle>Link graph</DialogTitle>
-            {!ui.narrow && graph && graph.edges.length > 0 && (
+            {!ui.narrow && links.length > 0 && (
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -346,20 +379,31 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
           </DialogHeader>
           {error ? <p className="text-sm text-destructive">{error}</p>
             : !graph ? <p className="text-sm text-muted-foreground">Loading…</p>
-              : graph.edges.length === 0
+              : links.length === 0
                 ? <p className="text-sm text-muted-foreground">No [[wiki links]] between indexed Markdown files yet.</p>
                 : ui.narrow ? (
                   <ul className="space-y-1 text-xs">
-                    {graph.edges.map((link, index) => (
+                    {links.map((link, index) => (
                       <li key={index} className="flex items-center gap-1">
                         <Button variant="ghost" size="sm" onClick={() => openFilePreview(projectId, link.source)}>{link.source}</Button>
-                        <span className="text-muted-foreground">→</span>
+                        <span className="text-muted-foreground">{link.mutual ? '↔' : '→'}</span>
                         <Button variant="ghost" size="sm" onClick={() => openFilePreview(projectId, link.target)}>{link.target}</Button>
                       </li>
                     ))}
                   </ul>
                 ) : (
-                  <div className={expanded ? 'min-h-0 flex-1 rounded-md border' : 'h-[60vh] rounded-md border'}>
+                  <div
+                    className={cn('relative rounded-md border', expanded ? 'min-h-0 flex-1' : 'h-[60vh]')}
+                    onKeyDown={onGraphKeyDown}
+                  >
+                    {selected && (
+                      <div
+                        role="status"
+                        className="pointer-events-none absolute top-2 left-2 z-10 max-w-[calc(100%-1rem)] truncate rounded-md border bg-card/90 px-2 py-1 text-xs text-card-foreground shadow-sm"
+                      >
+                        {selected.source} <span className="text-muted-foreground">{selected.mutual ? '↔' : '→'}</span> {selected.target}
+                      </div>
+                    )}
                     {nodes.length === 0 ? (
                       <p className="p-4 text-sm text-muted-foreground">Loading…</p>
                     ) : (
@@ -375,6 +419,8 @@ export function ProjectGraphButton({ projectId }: { projectId: number }) {
                         onNodeDragStart={startDrag}
                         onNodeDrag={dragNode}
                         onNodeDragStop={(_, node) => endDrag(node)}
+                        onEdgeClick={(_, edge) => setSelectedLink(edge.id)}
+                        onPaneClick={() => setSelectedLink(null)}
                         fitView
                         fitViewOptions={{ padding: 0.3 }}
                         nodeOrigin={[0.5, 0.5]}
