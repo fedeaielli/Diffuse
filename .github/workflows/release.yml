@@ -82,4 +82,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release create "${GITHUB_REF_NAME}" release/* --draft --title "Diffuse ${GITHUB_REF_NAME} (beta)" --notes-from-tag
+          # The job checks out the commit, not the annotated tag object; fetch it
+          # so the release body is the full tag message, not the commit subject.
+          git fetch --force --tags origin
+          git tag -l --format='%(contents)' "${GITHUB_REF_NAME}" > release-notes.md
+          gh release create "${GITHUB_REF_NAME}" release/* --draft --title "Diffuse ${GITHUB_REF_NAME} (beta)" --notes-file release-notes.md
