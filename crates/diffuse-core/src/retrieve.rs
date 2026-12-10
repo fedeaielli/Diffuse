@@ -19,6 +19,9 @@ const STEM_CHARS: usize = 6;
 /// ponytail: fixed cap, no MMR; raise it if an eval question needs more chunks
 /// from the same file.
 const MAX_PER_FILE: usize = 2;
+/// A file linked from a retrieved file is weakly relevant.
+/// shortcut: fixed nudge, calibrate with eval when goldens disagree.
+const LINK_BOOST: f32 = 0.001;
 
 /// Natural language becomes OR-joined tokens; a long token gets a prefix so
 /// "deployment" still finds "deploy". The raw question never reaches MATCH.
@@ -146,12 +149,35 @@ pub fn search(
             hit
         })
         .collect();
+    sort_hits(&mut hits);
+    apply_link_boost(db, &projects, &mut hits)?;
+    sort_hits(&mut hits);
+    Ok(diversify(hits, opts.top_k))
+}
+
+fn sort_hits(hits: &mut [Hit]) {
     hits.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
             .then_with(|| a.chunk_id.cmp(&b.chunk_id))
     });
-    Ok(diversify(hits, opts.top_k))
+}
+
+/// A linked file is a weak signal for the question that found the source.
+fn apply_link_boost(db: &Db, projects: &[i64], hits: &mut [Hit]) -> Result<()> {
+    for project in projects {
+        for (source, target) in db.link_edges(*project)? {
+            if !hits.iter().any(|hit| hit.project_id == *project && hit.rel_path == source) {
+                continue;
+            }
+            for hit in hits.iter_mut() {
+                if hit.project_id == *project && hit.rel_path == target {
+                    hit.score += LINK_BOOST;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Keeps the best chunk of each file first. Only when distinct files do not
@@ -384,6 +410,18 @@ mod tests {
     fn the_same_path_in_two_projects_counts_separately() {
         let hits = vec![hit(1, "a.md", 1), hit(2, "a.md", 1), hit(3, "a.md", 2)];
         assert_eq!(diversify(hits, 3).len(), 3);
+    }
+
+    #[test]
+    fn linked_files_get_a_small_ranking_boost() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut db, project) = seed(dir.path());
+        db.set_links(project.id, "deploy.md", &["food".into()]).unwrap();
+        let mut hits = vec![hit(1, "deploy.md", project.id), hit(2, "food.md", project.id)];
+        hits[0].score = 0.02;
+        hits[1].score = 0.0195;
+        apply_link_boost(&db, &[project.id], &mut hits).unwrap();
+        assert!(hits[1].score > hits[0].score);
     }
 
     fn seed(dir: &std::path::Path) -> (Db, crate::model::Project) {

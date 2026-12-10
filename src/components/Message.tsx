@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckIcon, CopyIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { CheckIcon, CopyIcon, PencilIcon, RotateCcwIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Textarea } from '@/components/ui/textarea'
+import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import { AssistantMessage, UserMessage } from '@/components/ai/message'
 import { Reasoning } from '@/components/ai/reasoning'
 import { ThinkingOrb } from '@/components/ThinkingOrb'
@@ -30,6 +33,7 @@ export function Message({
   phase,
   onRegenerate,
   onDelete,
+  onEdit,
   onCitation,
 }: {
   message: ChatMessage
@@ -37,18 +41,39 @@ export function Message({
   phase?: 'thinking' | 'searching' | 'processing' | 'writing' | null
   onRegenerate?: () => void
   onDelete?: () => void
+  onEdit?: (text: string) => void
   onCitation?: (chunkId: number) => void
 }) {
   const [copied, setCopied] = useState(false)
+  const [copiedCode, setCopiedCode] = useState<number | null>(null)
+  const [codeSlots, setCodeSlots] = useState<HTMLElement[]>([])
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(message.content)
   const body = useRef<HTMLDivElement>(null)
+  const editBox = useRef<HTMLTextAreaElement>(null)
   const html = useMemo(
     () => renderMarkdown(message.content || (streaming ? '…' : '')),
     [message.content, streaming],
   )
 
   useEffect(() => {
-    if (body.current && message.role === 'assistant') highlightCode(body.current)
+    if (!body.current || message.role !== 'assistant') return
+    highlightCode(body.current)
+    setCodeSlots([...body.current.querySelectorAll<HTMLElement>('[data-code-copy]')])
   }, [message.content, message.role])
+
+  useEffect(() => {
+    if (!editing) return
+    editBox.current?.focus()
+    editBox.current?.setSelectionRange(message.content.length, message.content.length)
+  }, [editing, message.content.length])
+
+  function saveEdit() {
+    const text = draft.trim()
+    if (!text) return
+    setEditing(false)
+    onEdit?.(text)
+  }
 
   async function copy() {
     try {
@@ -56,6 +81,18 @@ export function Message({
       setCopied(true)
       pushToast('Copied to clipboard.', 'success', 'app')
       setTimeout(() => setCopied(false), 2000)
+    } catch {
+      pushToast('Clipboard unavailable.', 'warning', 'app')
+    }
+  }
+
+  async function copyCode(index: number) {
+    const code = codeSlots[index]?.parentElement?.querySelector('code')?.textContent ?? ''
+    try {
+      await navigator.clipboard.writeText(code)
+      setCopiedCode(index)
+      pushToast('Copied to clipboard.', 'success', 'app')
+      setTimeout(() => setCopiedCode((current) => (current === index ? null : current)), 2000)
     } catch {
       pushToast('Clipboard unavailable.', 'warning', 'app')
     }
@@ -82,9 +119,36 @@ export function Message({
   if (message.role === 'user') {
     return (
       <UserMessage footer={
-        onDelete && <Action label="Delete message" onClick={onDelete}><Trash2Icon /></Action>
+        editing ? (
+          <>
+            <Action label="Cancel edit" onClick={() => setEditing(false)}><XIcon /></Action>
+            <Action label="Save edit" onClick={saveEdit}><CheckIcon /></Action>
+          </>
+        ) : (
+          <>
+            {onEdit && <Action label="Edit message" onClick={() => { setDraft(message.content); setEditing(true) }}><PencilIcon /></Action>}
+            {onDelete && <Action label="Delete message" onClick={onDelete}><Trash2Icon /></Action>}
+          </>
+        )
       }>
-        {message.content}
+        {editing ? (
+          <Textarea
+            ref={editBox}
+            value={draft}
+            aria-label="Edit message"
+            className="w-80 max-w-full bg-transparent px-0 text-sm"
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setEditing(false)
+              } else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault()
+                saveEdit()
+              }
+            }}
+          />
+        ) : message.content}
       </UserMessage>
     )
   }
@@ -105,12 +169,23 @@ export function Message({
     <AssistantMessage footer={footer}>
       {message.reasoning && <Reasoning text={message.reasoning} running={streaming && phase === 'processing'} />}
       {streaming && phase && phase !== 'writing' && <ThinkingOrb phase={phase} />}
-      <div
-        ref={body}
-        className="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed [&_.citation-marker]:mx-0.5 [&_.citation-marker]:rounded [&_.citation-marker]:bg-primary/15 [&_.citation-marker]:px-1 [&_.citation-marker]:text-primary"
-        onClick={onClick}
-        dangerouslySetInnerHTML={{ __html: html }}
-      />
+      <Bubble align="start" variant="outline" className="max-w-full">
+        <BubbleContent className="w-full max-w-full rounded-xl p-3">
+          <div
+            ref={body}
+            className="md-body"
+            onClick={onClick}
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        </BubbleContent>
+      </Bubble>
+      {codeSlots.map((slot, index) => createPortal(
+        <Action label={copiedCode === index ? 'Copied' : 'Copy code'} onClick={() => void copyCode(index)}>
+          {copiedCode === index ? <CheckIcon /> : <CopyIcon />}
+        </Action>,
+        slot,
+        `code-copy-${index}`,
+      ))}
       {message.error && <p className="text-destructive text-xs">{message.error}</p>}
       {!streaming && message.tokensOut !== null && (
         <p className="text-xs text-muted-foreground">

@@ -1,4 +1,4 @@
-import { FileTextIcon } from 'lucide-react'
+import { CheckIcon, FileTextIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 export interface SourceItem {
@@ -12,8 +12,13 @@ export interface SourceItem {
 }
 
 // AI Elements pattern: Sources = the files a reply drew from.
-export function Sources({ items, onSelect }: { items: SourceItem[]; onSelect: (source: SourceItem) => void }) {
+export function Sources({ items, onSelect, citedChunkIds = [] }: {
+  items: SourceItem[]
+  onSelect: (source: SourceItem) => void
+  citedChunkIds?: number[]
+}) {
   if (!items.length) return <p className="text-xs text-muted-foreground">Sources for the next answer appear here.</p>
+  const cited = new Set(citedChunkIds)
   return (
     <ol className="space-y-1">
       {items.map((source) => (
@@ -27,7 +32,8 @@ export function Sources({ items, onSelect }: { items: SourceItem[]; onSelect: (s
           >
             <span className="flex w-full items-center gap-1.5 text-sm">
               <FileTextIcon className="size-3.5 shrink-0" />
-              <span className="truncate">[{source.index}] {source.path.split('/').at(-1)}</span>
+              <span className="min-w-0 truncate">[{source.index}] {source.path.split('/').at(-1)}</span>
+              {cited.has(source.chunkId) && <CheckIcon className="ml-auto size-3.5 shrink-0 text-primary" aria-label="Cited" />}
             </span>
             <span className="w-full truncate pl-5 text-xs text-muted-foreground">
               {source.project} · {source.locator}

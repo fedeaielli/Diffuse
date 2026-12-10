@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useStore } from '@/stores/reactive'
-import { chats, getActiveChat, deleteMessage, regenerate, citationsOf, sendQuestion } from '@/stores/chats'
+import { chats, getActiveChat, deleteMessage, regenerate, citationsOf, editLastQuestion, sendQuestion } from '@/stores/chats'
 import { getActiveProject, projectById, projects, loadFiles } from '@/stores/projects'
 import { openPreview, toggleSidebar, ui } from '@/stores/ui'
 import { suggestionsFor } from '@/lib/utils/suggestions'
@@ -30,6 +30,7 @@ export function ChatView() {
     (total, project) => total + (projects.files[project.id] ?? []).filter((file) => file.status === 'indexed').length,
     0,
   )
+  const lastQuestionId = [...chats.messages].reverse().find((message) => message.role === 'user')?.id
 
   useEffect(() => {
     for (const project of scopeProject ? [scopeProject] : projects.items) {
@@ -99,6 +100,9 @@ export function ChatView() {
                   phase={chats.phase}
                   onRegenerate={message.id === chats.messages.at(-1)?.id && message.role === 'assistant' ? () => void regenerate() : undefined}
                   onDelete={message.id > 0 ? () => void deleteMessage(message.id) : undefined}
+                  onEdit={message.id === lastQuestionId && message.id > 0 && chats.streamingIds.length === 0
+                    ? (text) => void editLastQuestion(message.id, text)
+                    : undefined}
                   onCitation={(chunkId) => {
                     const citation = chats.citations.find((item) => item.chunkId === chunkId)
                       ?? [...chats.messages].reverse().flatMap((item) => citationsOf(item)).find((item) => item.chunkId === chunkId)

@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { ProjectGraphButton } from '@/components/ProjectGraph'
 
 export function ProjectPage({ projectId }: { projectId: number }) {
   useStore(projects)
@@ -33,6 +34,7 @@ export function ProjectPage({ projectId }: { projectId: number }) {
           <Badge variant="outline">{indexState.status}</Badge>
           <Badge variant="outline">{files.filter((file) => file.status === 'indexed').length} indexed files</Badge>
           <Button variant="outline" size="sm" onClick={() => void startIndex(projectId)}><RefreshCwIcon /> Reindex</Button>
+          <ProjectGraphButton projectId={projectId} />
         </div>
         {indexState.status === 'indexing' && indexState.projectId === projectId && (
           <Progress value={indexState.total ? Math.round((indexState.done / indexState.total) * 100) : 0} />

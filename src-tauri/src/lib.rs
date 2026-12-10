@@ -76,6 +76,7 @@ pub fn run() {
             commands::index_start,
             commands::index_cancel,
             commands::file_preview,
+            commands::project_graph,
             commands::file_attach,
             commands::file_open,
             commands::open_url,

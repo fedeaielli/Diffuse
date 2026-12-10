@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::error::Result;
 use crate::model::{FileKind, RawDocument};
 
+pub mod links;
 pub mod pdf;
 pub mod text;
 

@@ -140,6 +140,8 @@ export async function selectChat(id: number) {
   chats.activeId = id
   ui.projectPageId = null
   chats.error = ''
+  chats.sources = []
+  chats.citations = []
   // The drawer exists to pick a chat; picking one gets out of the way.
   if (ui.narrow) ui.sidebarOpen = false
   await loadMessages(id)

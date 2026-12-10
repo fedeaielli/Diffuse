@@ -9,7 +9,7 @@ import { ContextMeter } from '@/components/ai/context'
 import { Sources } from '@/components/ai/sources'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Field, FieldLabel } from '@/components/ui/field'
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 import { Progress } from '@/components/ui/progress'
@@ -30,8 +30,10 @@ export function RightPanel() {
   const project = getActiveProject()
   const activeChat = getActiveChat()
   const override = chatTopK(activeChat)
+  const requested = override ?? budget.topK
   const lastAnswer = [...chats.messages].reverse().find((message) => message.role === 'assistant')
   const used = (lastAnswer?.tokensIn ?? 0) + (lastAnswer?.tokensOut ?? 0)
+  const cited = chats.citations.filter((item) => item.validated)
   const tune = settings.value.modelSettings[provider.model] ?? {
     temperature: provider.temperature,
     topP: provider.topP,
@@ -64,28 +66,47 @@ export function RightPanel() {
     <ScrollArea className="h-full">
       <div className="flex flex-col gap-4 p-4 text-sm">
       <section className="space-y-2">
-        <h2 className="text-xs font-medium text-muted-foreground">Sources</h2>
-        <Sources items={chats.sources} onSelect={preview} />
+        <h2 className="text-xs font-medium text-muted-foreground">Retrieved sources ({chats.sources.length})</h2>
+        {chats.sources.length > 0 && (
+          <p className="text-xs text-muted-foreground">Cited {cited.length} of {chats.sources.length}</p>
+        )}
+        <Sources items={chats.sources} citedChunkIds={cited.map((item) => item.chunkId)} onSelect={preview} />
       </section>
       <Separator />
       <section className="space-y-2">
-        <h2 className="text-xs font-medium text-muted-foreground">Context</h2>
-        <ContextMeter used={used} total={budget.contextWindow} />
+        <h2 className="text-xs font-medium text-muted-foreground">Last answer tokens</h2>
+        <ContextMeter used={used} total={budget.contextWindow} label="Tokens used by the last answer" />
+        <p className="text-xs text-muted-foreground">Counts the last answer only, not the whole chat.</p>
         <Field>
-          <FieldLabel>Sources for this chat</FieldLabel>
+          <FieldLabel>Query budget</FieldLabel>
+          <Select value={profile.profile}
+            onValueChange={(next) => { if (next) { profile.profile = next; saveSettingsSoon() } }}>
+            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <SelectContent>{PROFILES.map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}</SelectContent>
+          </Select>
+          <FieldDescription>{budget.contextWindow.toLocaleString()} tokens · {budget.topK} sources · {budget.historyTurns} history turns</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel>Sources per question (this chat only)</FieldLabel>
           <Select
-            value={override === null ? '' : String(override)}
-            onValueChange={(next) => { if (next !== null) void setChatTopK(next === '' ? null : Number(next)) }}
+            value={override === null ? 'profile' : String(override)}
+            onValueChange={(next) => { if (next !== null) void setChatTopK(next === 'profile' ? null : Number(next)) }}
           >
             <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Follow profile ({budget.topK})</SelectItem>
+              <SelectItem value="profile">Follow profile ({budget.topK})</SelectItem>
               {[1, 2, 3, 4, 5, 6, 8, 10, 12].map((count) => (
                 <SelectItem key={count} value={String(count)}>{count}</SelectItem>
               ))}
             </SelectContent>
           </Select>
+          <FieldDescription>"Follow profile" uses the global setting; a number overrides it for this chat.</FieldDescription>
         </Field>
+        {chats.sources.length > 0 && chats.sources.length < requested && (
+          <p className="text-xs text-muted-foreground">
+            {chats.sources.length} of {requested} sources used — the rest did not fit the budget.
+          </p>
+        )}
         {override !== null && (
           <Button variant="outline" size="sm" onClick={() => void setChatTopK(null)}>Use profile default</Button>
         )}
@@ -109,14 +130,6 @@ export function RightPanel() {
           <Slider min={0} max={1} step={0.05} value={[tune.topP] as number[]}
             onValueChange={(value) => setTune({ topP: Number(Array.isArray(value) ? value[0] : value) })} />
           <span className="text-xs text-muted-foreground">{tune.topP}</span>
-        </Field>
-        <Field>
-          <FieldLabel>Query budget</FieldLabel>
-          <Select value={profile.profile}
-            onValueChange={(next) => { if (next) { profile.profile = next; saveSettingsSoon() } }}>
-            <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-            <SelectContent>{PROFILES.map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}</SelectContent>
-          </Select>
         </Field>
         {profile.profile === 'custom' && (
           <Field>

@@ -24,6 +24,8 @@ Third-party assets and libraries:
   The searching and working geometries are ported to React in
   src/components/ThinkingOrb.tsx.
 - Base UI primitives, Tailwind CSS and cmdk, MIT License.
+- React Flow (@xyflow/react), MIT License. Draws the v1.1 Markdown link graph.
+- d3-force, ISC License. Computes the graph's force-directed layout.
 - intfloat/multilingual-e5-small, MIT License.
 - PDFium, Copyright 2014 The PDFium Authors, BSD 3-Clause License. The
   encrypted.pdf test fixture comes from PDFium testing/resources, same license.

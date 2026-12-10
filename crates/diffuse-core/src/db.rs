@@ -233,6 +233,19 @@ impl Db {
                  COMMIT;",
             )?;
         }
+        if version < 4 {
+            self.conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE links (
+                     source_file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                     target_file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+                     PRIMARY KEY (source_file_id, target_file_id)
+                 );
+                 CREATE INDEX links_target ON links(target_file_id);
+                 PRAGMA user_version = 4;
+                 COMMIT;",
+            )?;
+        }
         Ok(())
     }
 
@@ -403,6 +416,55 @@ impl Db {
             .optional()?)
     }
 
+    /// Replaces the outgoing wiki-links of one file. Targets outside the
+    /// project or pointing at an unindexed file are ignored.
+    pub fn set_links(&mut self, project_id: i64, source_rel: &str, targets: &[String]) -> Result<()> {
+        let source: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM files WHERE project_id = ?1 AND rel_path = ?2",
+                params![project_id, source_rel],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(source_id) = source else { return Ok(()) };
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM links WHERE source_file_id = ?1", params![source_id])?;
+        for target in targets {
+            let Some(rel) = crate::parse::links::normalize_link(source_rel, target) else {
+                continue;
+            };
+            let found: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM files WHERE project_id = ?1 AND rel_path = ?2",
+                    params![project_id, rel],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(target_id) = found {
+                tx.execute(
+                    "INSERT OR IGNORE INTO links(source_file_id, target_file_id) VALUES (?1, ?2)",
+                    params![source_id, target_id],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// All resolved links of a project as (source, target) relative paths.
+    pub fn link_edges(&self, project_id: i64) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT source.rel_path, target.rel_path FROM links
+             JOIN files source ON source.id = links.source_file_id
+             JOIN files target ON target.id = links.target_file_id
+             WHERE source.project_id = ?1
+             ORDER BY source.rel_path, target.rel_path",
+        )?;
+        let rows = stmt.query_map([project_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
     /// One file, one transaction: chunks, embeddings and the generation bump
     /// either all land or none do.
     pub fn ingest_file(&mut self, project_id: i64, doc: Ingest<'_>) -> Result<i64> {
@@ -433,6 +495,7 @@ impl Db {
             |row| row.get(0),
         )?;
         tx.execute("DELETE FROM chunks WHERE file_id = ?1", params![file_id])?;
+        tx.execute("DELETE FROM links WHERE source_file_id = ?1", params![file_id])?;
 
         for (chunk, vector) in doc.chunks.iter().zip(doc.vectors.iter()) {
             tx.execute(
@@ -876,6 +939,47 @@ mod tests {
     }
 
     #[test]
+    fn stores_only_resolved_wiki_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let project = db.add_project(&root, "demo").unwrap();
+        let chunks = vec![chunk("text")];
+        for rel in ["a.md", "b.md"] {
+            db.ingest_file(
+                project.id,
+                Ingest {
+                    rel_path: rel,
+                    hash: "h",
+                    size: 1,
+                    mtime: 1,
+                    kind: FileKind::Markdown,
+                    status: FileStatus::Indexed,
+                    error: None,
+                    chunks: &chunks,
+                    vectors: vec![Vec::new()],
+                    model: "fake",
+                    dim: 0,
+                },
+            )
+            .unwrap();
+        }
+        db.set_links(
+            project.id,
+            "a.md",
+            &["b".to_string(), "missing".to_string(), "../outside".to_string()],
+        )
+        .unwrap();
+        assert_eq!(
+            db.link_edges(project.id).unwrap(),
+            vec![("a.md".to_string(), "b.md".to_string())]
+        );
+        db.set_links(project.id, "a.md", &[]).unwrap();
+        assert!(db.link_edges(project.id).unwrap().is_empty());
+    }
+
+    #[test]
     fn prunes_deleted_files_and_bumps_generation() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Db::open(&dir.path().join("test.db")).unwrap();
@@ -1190,6 +1294,6 @@ mod tests {
             .conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .unwrap();
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
     }
 }

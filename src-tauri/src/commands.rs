@@ -825,6 +825,49 @@ pub fn file_preview(
     read_text(&path, kind)
 }
 
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphNode {
+    rel_path: String,
+    kind: String,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphEdge {
+    source: String,
+    target: String,
+}
+
+#[derive(serde::Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGraph {
+    nodes: Vec<GraphNode>,
+    edges: Vec<GraphEdge>,
+}
+
+/// Resolved wiki links between indexed files, for the project graph view.
+#[tauri::command]
+pub fn project_graph(
+    state: State<'_, Arc<AppState>>,
+    project_id: i64,
+) -> Result<ProjectGraph> {
+    let db = lock(&state.db)?;
+    let nodes = db
+        .files(project_id)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|file| GraphNode { rel_path: file.rel_path, kind: file.kind })
+        .collect();
+    let edges = db
+        .link_edges(project_id)
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(source, target)| GraphEdge { source, target })
+        .collect();
+    Ok(ProjectGraph { nodes, edges })
+}
+
 /// A native dialog returns a path the user chose; it still gets canonicalized
 /// and kept out of system directories, but it need not belong to a project.
 /// A picked file is read whole, so cap it before touching its bytes.
@@ -1075,6 +1118,16 @@ pub fn app_log(level: String, category: String, message: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graph_nodes_use_camel_case_fields() {
+        let node = GraphNode {
+            rel_path: "notes/a.md".into(),
+            kind: "markdown".into(),
+        };
+        let json = serde_json::to_value(node).unwrap();
+        assert_eq!(json["relPath"], "notes/a.md");
+    }
 
     #[test]
     fn per_model_tuning_falls_back_to_the_provider() {

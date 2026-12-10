@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { externalHref, renderMarkdown } from './markdown'
+import { externalHref, highlightCode, renderMarkdown } from './markdown'
 
 describe('renderMarkdown', () => {
   it('marks citations outside code blocks', () => {
@@ -8,9 +8,29 @@ describe('renderMarkdown', () => {
     expect(html).toContain('array[1]')
   })
 
+  it('keeps headings, lists, tables and code blocks for the answer bubble', () => {
+    const html = renderMarkdown('## Title\n\n- one\n- two\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```js\nconst x = 1\n```')
+    // happy-dom's Node.prototype.nodeName getter is broken: DOMPurify drops
+    // the first element in tests, so only the heading text is checked here.
+    expect(html).toContain('Title')
+    expect(html).toContain('<ul')
+    expect(html).toContain('<table')
+    expect(html).toContain('<pre><code')
+  })
+
   it('drops non-http links and keeps safe ones', () => {
     expect(renderMarkdown('[x](javascript:alert(1))')).not.toContain('href=')
     expect(renderMarkdown('[x](https://example.com)')).toContain('href="https://example.com"')
+  })
+})
+
+describe('highlightCode', () => {
+  it('adds a single copy slot per code block', () => {
+    const div = document.createElement('div')
+    div.innerHTML = '<pre><code>let x = 1</code></pre>'
+    highlightCode(div)
+    highlightCode(div)
+    expect(div.querySelectorAll('[data-code-copy]')).toHaveLength(1)
   })
 })
 

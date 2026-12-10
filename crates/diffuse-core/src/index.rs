@@ -6,6 +6,7 @@ use crate::db::{Db, Ingest};
 use crate::embed::Embedder;
 use crate::error::Result;
 use crate::model::{FileKind, FileStatus, IndexProgress, IndexReport, Project};
+use crate::parse::links::wiki_links;
 use crate::parse::text::parse_bytes;
 use crate::parse::{self, Parsed};
 use crate::walk::{walk_project, WalkOptions};
@@ -49,6 +50,9 @@ pub fn index_project(
         ..Default::default()
     };
     let mut keep: Vec<String> = Vec::with_capacity(total);
+    // Links are resolved after the whole project is ingested: a note can point
+    // at a file that the walker reaches later.
+    let mut links: Vec<(String, Vec<String>)> = Vec::new();
     // size+mtime says the bytes are the same, not that the vectors are: after a
     // model switch the stored ones are unusable, so nothing may be skipped.
     let model_changed = db
@@ -79,6 +83,9 @@ pub fn index_project(
                 && meta.size == candidate.size
                 && meta.mtime == candidate.mtime
             {
+                if candidate.kind == FileKind::Markdown {
+                    links.push((candidate.rel.clone(), wiki_links(&String::from_utf8_lossy(&bytes))));
+                }
                 report.files_skipped += 1;
                 keep.push(candidate.rel.clone());
                 continue;
@@ -211,11 +218,17 @@ pub fn index_project(
                         dim: embedder.dim(),
                     },
                 )?;
+                if candidate.kind == FileKind::Markdown {
+                    links.push((candidate.rel.clone(), wiki_links(&document.text)));
+                }
             }
         }
     }
 
     if !report.cancelled {
+        for (rel, targets) in &links {
+            db.set_links(project.id, rel, targets)?;
+        }
         report.files_skipped += db.prune_files(project.id, &keep)?;
     }
     progress(IndexProgress {
@@ -264,6 +277,43 @@ mod tests {
         let third = index_project(&mut db, &project, &embedder, &opts, &cancel, |_| {}).unwrap();
         assert_eq!(third.files_skipped, 2);
         assert_eq!(db.chunk_count(project.id).unwrap(), 1);
+    }
+
+    #[test]
+    fn indexes_wiki_links_between_markdown_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::write(root.join("a.md"), "See [[b]].\n").unwrap();
+        std::fs::write(root.join("b.md"), "A target.\n").unwrap();
+
+        let mut db = Db::open(&dir.path().join("test.db")).unwrap();
+        let path = root.canonicalize().unwrap();
+        let project = db.add_project(&path, "demo").unwrap();
+        let cancel = AtomicBool::new(false);
+        index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &IndexOptions::default(),
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        let edges = db.link_edges(project.id).unwrap();
+        assert_eq!(edges, vec![("a.md".to_string(), "b.md".to_string())]);
+
+        std::fs::write(root.join("a.md"), "No links now.\n").unwrap();
+        index_project(
+            &mut db,
+            &project,
+            &FakeEmbedder::new(),
+            &IndexOptions::default(),
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+        assert!(db.link_edges(project.id).unwrap().is_empty());
     }
 
     #[test]

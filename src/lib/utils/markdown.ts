@@ -65,5 +65,11 @@ export function highlightCode(element: HTMLElement) {
       hljs.highlightElement(block)
       block.dataset.highlighted = 'yes'
     }
+    const pre = block.parentElement
+    if (!pre || pre.dataset.copyReady) continue
+    pre.dataset.copyReady = 'yes'
+    const slot = element.ownerDocument.createElement('span')
+    slot.dataset.codeCopy = ''
+    pre.append(slot)
   }
 }

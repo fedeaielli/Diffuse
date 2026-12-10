@@ -198,3 +198,43 @@
     animation: none;
     }
 }
+
+/* Markdown that reaches the answer bubble: browser defaults are not a design. */
+@layer components {
+  .md-body {
+    @apply min-w-0 break-words text-sm leading-relaxed text-foreground;
+  }
+  .md-body > :first-child { @apply mt-0; }
+  .md-body > :last-child { @apply mb-0; }
+  .md-body p { @apply my-2; }
+  .md-body h1 { @apply mb-2 mt-4 text-lg font-semibold; }
+  .md-body h2 { @apply mb-2 mt-4 text-base font-semibold; }
+  .md-body h3 { @apply mb-1.5 mt-3 text-sm font-semibold; }
+  .md-body h4, .md-body h5, .md-body h6 { @apply mb-1 mt-3 text-sm font-medium; }
+  .md-body ul { @apply my-2 list-disc pl-5; }
+  .md-body ol { @apply my-2 list-decimal pl-5; }
+  .md-body li { @apply my-0.5; }
+  .md-body li::marker { @apply text-muted-foreground; }
+  .md-body strong { @apply font-semibold; }
+  .md-body a { @apply text-primary underline underline-offset-2; }
+  .md-body blockquote { @apply my-2 border-l-2 border-border pl-3 text-muted-foreground; }
+  .md-body code { @apply rounded bg-muted px-1 py-0.5 font-mono text-xs; }
+  .md-body pre { @apply relative my-2 overflow-x-auto rounded-md bg-muted py-3 pl-3 pr-10; }
+  .md-body pre code { @apply bg-transparent p-0 text-xs; }
+  .md-body [data-code-copy] { @apply absolute right-1 top-1; }
+  .md-body table { @apply my-2 w-full border-collapse text-xs; }
+  .md-body th, .md-body td { @apply border border-border px-2 py-1 text-left; }
+  .md-body th { @apply bg-muted font-medium; }
+  .md-body hr { @apply my-3 border-border; }
+  .md-body del { @apply text-muted-foreground; }
+  .md-body .citation-marker {
+    @apply mx-0.5 cursor-pointer rounded bg-primary/15 px-1 text-primary;
+  }
+  .react-flow {
+    --xy-background-color: var(--background);
+    --xy-edge-stroke: var(--muted-foreground);
+    --xy-edge-stroke-selected: var(--primary);
+    --xy-node-color: var(--foreground);
+    --xy-controls-button-background-color: var(--card);
+  }
+}
