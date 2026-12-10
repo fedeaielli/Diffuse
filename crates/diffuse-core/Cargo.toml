@@ -1,6 +1,6 @@
 [package]
 name = "diffuse-core"
-version = "0.1.1"
+version = "0.2.0"
 description = "Index, retrieval and chat core for Diffuse"
 edition.workspace = true
 license.workspace = true

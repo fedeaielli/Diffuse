@@ -9,6 +9,10 @@ dist/
 dist-ssr/
 *.tsbuildinfo
 
+# Internal docs stay local; only README is published
+/*.md
+!/README.md
+
 # Local Diffuse state
 *.db
 *.db-wal

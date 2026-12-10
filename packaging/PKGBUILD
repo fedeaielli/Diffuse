@@ -2,7 +2,7 @@
 # Arch package for the published AppImage. The release workflow rewrites
 # pkgver and sha256sums from the tag; do not edit the SKIP by hand.
 pkgname=diffuse-bin
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Local-first RAG desktop app for your own files"
 arch=('x86_64')

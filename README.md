@@ -1,10 +1,12 @@
 # Diffuse
 
-Local-first RAG for your own files. Ask questions, get answers with citations
-to the file and line or PDF page. Built for Arch Linux and Windows.
+Local-first RAG for files you own. Ask questions, get answers with citations to
+the file and line or PDF page. Built for Arch Linux and Windows.
 
-**Status:** features complete through M5; packaging and cross-platform
-verification are in progress. See `TASK.md`.
+**Status:** v0.2.0 beta. The link graph is in. The Windows installer is built in
+CI but has not been verified on real hardware yet.
+
+![Diffuse chat with cited sources](docs/screenshots/chat.png)
 
 ## What it is
 
@@ -18,17 +20,42 @@ No editor, no Git client, no cloud account. The UI is React 19 with shadcn/ui
 components (base style) and shadcn AI Elements patterns, with the Diffuse accent
 and Hanken Grotesk type.
 
+## Features
+
+- **Local hybrid retrieval.** SQLite FTS5 and 384-dim `multilingual-e5-small`
+  vectors, fused with reciprocal rank fusion.
+- **Wiki-link graph.** `[[note]]` links between Markdown files are indexed and
+  shown as a graph, with hover highlighting and folder colours. A resolved link
+  gives a small retrieval boost.
+- **Citations you can check.** Every answer points at `file:line` or a PDF page;
+  the sources panel lists every retrieved chunk and which ones were cited.
+- **Any OpenAI-compatible endpoint.** Streaming answers, stop, regenerate and a
+  per-chat source override.
+- **Read-only previews.** Text, Markdown, code and PDF pages, plus "Ask about
+  this file" and "Open externally".
+- **Keys in the OS keyring.** Or a `0600` file with a visible warning when the
+  keyring is not available. Local endpoints often need no key.
+
+![Link graph](docs/screenshots/graph.png)
+
+Wiki links resolve inside a project; the graph colours nodes by folder.
+
+![Settings → Models](docs/screenshots/settings-models.png)
+
+The embedding model is local, downloaded once with SHA-256 verification or
+imported offline.
+
 ## Install
 
-- **Arch Linux:** `packaging/PKGBUILD` installs the published AppImage as
-  `diffuse-bin`. The release workflow fills in the version and SHA-256; copy it
-  next to the AppImage (or use the `PKGBUILD` artifact) and run `makepkg -si`.
 - **AppImage:** download `Diffuse_<version>_amd64.AppImage`, `chmod +x`, run.
   Needs `webkit2gtk-4.1`, `gtk3`, `libsoup3`, `libsecret` and a running Secret
   Service (`gnome-keyring` or KWallet) from the distro.
-- **Windows:** run `Diffuse_<version>_x64-setup.exe`. SmartScreen warns because
-  the build is not code-signed: choose *More info* → *Run anyway*. WebView2 is
-  bootstrapped by the installer if missing.
+- **Arch Linux:** download `PKGBUILD` from the release page and run
+  `makepkg -si`. It installs the published AppImage as `diffuse-bin` and checks
+  its SHA-256.
+- **Windows (beta):** run `Diffuse_<version>_x64-setup.exe`. SmartScreen warns
+  because the build is not code-signed: choose *More info* → *Run anyway*.
+  WebView2 is bootstrapped by the installer if missing.
 
 The embedding model is not bundled: the app downloads the pinned
 `multilingual-e5-small` ONNX (SHA-256 checked) or imports an `.onnx` file
@@ -65,16 +92,6 @@ cargo run -p diffuse-cli -- eval <dir> --db /tmp/diffuse.db \
 cargo run -p diffuse-cli -- bench <dir> --db /tmp/diffuse.db \
   --set fixtures/eval/questions.json --fake
 ```
-
-## Docs
-
-- `PROJECT.md` — product and principles
-- `SPEC.md` — technical decisions
-- `STRUCTURE.md` — modules, schema, commands
-- `TASK.md` — milestones and risks
-- `DESIGN.md` — visual contract
-- `AGENTS.md` — rules for contributors and agents
-- `MODE.md` — ponytail ultra
 
 ## License
 
